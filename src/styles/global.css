@@ -158,6 +158,7 @@ textarea:focus-visible {
   font-size: 12px;
   font-weight: 500;
   color: var(--ink-muted);
+  text-decoration: none;
   transition: background-color 0.1s ease, color 0.1s ease;
 }
 
@@ -687,12 +688,12 @@ input[type='range'].minimal-slider::-webkit-slider-thumb {
   color: var(--ink-faint);
 }
 
-@media (max-width: 1280px) {
+@media (max-width: 1440px) {
   :root { --tools-top: 54px; --canvas-top: 44px; }
 }
 @media (max-width: 690px) {
   :root { --canvas-top: 84px; }
 }
 @media (max-width: 480px) {
-  .app-wordmark, .file-button-label, .analysis-button-label { display: none; }
+  .app-wordmark, .file-button-label, .analysis-button-label, .docs-button-label { display: none; }
 }

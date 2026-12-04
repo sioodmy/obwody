@@ -1,10 +1,19 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useWorkspaceStore } from './store/useWorkspaceStore';
 import { InfiniteCanvas } from './components/Canvas/InfiniteCanvas';
 import { TopBar } from './components/TopBar';
 import { BottomBar } from './components/BottomBar';
 import { InspectorDrawer } from './components/Inspector/InspectorDrawer';
 import { PresetsModal } from './components/Inspector/PresetsModal';
+import { DocsLayout } from './components/Docs/DocsLayout';
+import {
+  buildDocsHash,
+  DEFAULT_DOCS_PAGE,
+  readCurrentRoute,
+  type AppRoute,
+  type DocsPageId,
+} from './components/Docs/docsRoute';
+import { openExample, PRESETS } from './data/presets';
 import type { ToolMode } from './types/canvas';
 
 const SHORTCUT_MAP: Record<string, ToolMode> = {
@@ -28,9 +37,58 @@ export const App: React.FC = () => {
   const store = useWorkspaceStore();
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [presetsOpen, setPresetsOpen] = useState(false);
+  const [route, setRoute] = useState<AppRoute>(() => readCurrentRoute());
 
-  // Global keyboard shortcuts (disabled while typing inside inputs/textareas/selects)
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onHashChange = () => setRoute(readCurrentRoute());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.title =
+      route.view === 'docs'
+        ? 'obwody - dokumentacja'
+        : 'obwody - symulator i arkusz obliczeniowy';
+  }, [route.view]);
+
+  const navigateToApp = useCallback(() => {
+    if (typeof window !== 'undefined' && window.location.hash !== '#/' && window.location.hash !== '') {
+      window.location.hash = '#/';
+    }
+    setRoute({ view: 'app' });
+  }, []);
+
+  const navigateToDocs = useCallback(
+    (pageId: DocsPageId = DEFAULT_DOCS_PAGE, sectionId: string | null = null) => {
+      const nextHash = buildDocsHash(pageId, sectionId);
+      if (typeof window !== 'undefined' && window.location.hash !== nextHash) {
+        window.location.hash = nextHash;
+      }
+      setPresetsOpen(false);
+      setRoute({ view: 'docs', pageId, sectionId });
+    },
+    []
+  );
+
+  const handleOpenPresetFromDocs = useCallback(
+    (presetId: string, openInspector = false) => {
+      const preset = PRESETS.find((p) => p.id === presetId);
+      if (preset) {
+        store.loadDocument(openExample(preset));
+        store.setAnalysisTab(preset.analysisTab ?? 'sim');
+        store.setInspectorOpen(openInspector);
+      }
+      navigateToApp();
+    },
+    [store, navigateToApp]
+  );
+
+  // Global keyboard shortcuts (disabled in docs view and while typing inside inputs/textareas/selects)
+  useEffect(() => {
+    if (route.view === 'docs') return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (
@@ -86,7 +144,7 @@ export const App: React.FC = () => {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [store]);
+  }, [store, route.view]);
 
   const handleExportSvg = () => {
     const svg = svgRef.current;
@@ -121,17 +179,38 @@ export const App: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
+  if (route.view === 'docs') {
+    return (
+      <DocsLayout
+        pageId={route.pageId}
+        sectionId={route.sectionId}
+        theme={store.theme}
+        onToggleTheme={() => store.setTheme(store.theme === 'light' ? 'dark' : 'light')}
+        onNavigateDocs={navigateToDocs}
+        onBackToApp={navigateToApp}
+        onOpenPreset={handleOpenPresetFromDocs}
+      />
+    );
+  }
+
   return (
     <div style={{ width: '100vw', height: '100vh', position: 'relative' }}>
       <InfiniteCanvas store={store} svgRef={svgRef} />
       <TopBar
         store={store}
         onOpenPresets={() => setPresetsOpen(true)}
+        onOpenDocs={() => navigateToDocs(DEFAULT_DOCS_PAGE)}
         onExportSvg={handleExportSvg}
       />
       <BottomBar store={store} />
       <InspectorDrawer store={store} />
-      {presetsOpen && <PresetsModal store={store} onClose={() => setPresetsOpen(false)} />}
+      {presetsOpen && (
+        <PresetsModal
+          store={store}
+          onClose={() => setPresetsOpen(false)}
+          onOpenDocs={(pageId) => navigateToDocs(pageId ?? DEFAULT_DOCS_PAGE)}
+        />
+      )}
     </div>
   );
 };

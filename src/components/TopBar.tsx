@@ -17,6 +17,7 @@ import {
   Download,
   Upload,
   FilePlus,
+  FileText,
   ImageDown,
   ChevronDown,
 } from 'lucide-react';
@@ -27,6 +28,7 @@ import { PRESETS } from '../data/presets';
 interface TopBarProps {
   store: WorkspaceStore;
   onOpenPresets: () => void;
+  onOpenDocs: () => void;
   onExportSvg: () => void;
 }
 
@@ -115,7 +117,7 @@ const IconMeter = ({ ch }: { ch: string }) => (
   </svg>
 );
 
-export const TopBar: React.FC<TopBarProps> = ({ store, onOpenPresets, onExportSvg }) => {
+export const TopBar: React.FC<TopBarProps> = ({ store, onOpenPresets, onOpenDocs, onExportSvg }) => {
   const [depOpen, setDepOpen] = useState(false);
   const [fileOpen, setFileOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -203,6 +205,22 @@ export const TopBar: React.FC<TopBarProps> = ({ store, onOpenPresets, onExportSv
           <BookOpen size={13} />
           <span>Przykłady</span>
         </button>
+
+        <a
+          href="#/docs"
+          className="text-btn"
+          title="Dokumentacja"
+          aria-label="Dokumentacja"
+          onClick={(e) => {
+            if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+              e.preventDefault();
+              onOpenDocs();
+            }
+          }}
+        >
+          <FileText size={13} />
+          <span className="docs-button-label">Dokumentacja</span>
+        </a>
 
         {/* File dropdown */}
         <div style={{ position: 'relative' }}>

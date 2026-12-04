@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { Search, X, ExternalLink } from 'lucide-react';
 import { openExample, PRESETS } from '../../data/presets';
 import type { WorkspaceStore } from '../../store/useWorkspaceStore';
+import type { DocsPageId } from '../Docs/docsRoute';
 
 interface PresetsModalProps {
   store: WorkspaceStore;
   onClose: () => void;
+  onOpenDocs?: (pageId?: DocsPageId) => void;
 }
 
 const examples = PRESETS.filter(preset => preset.id !== 'blank');
@@ -14,7 +16,7 @@ function normalize(text: string) {
   return text.toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/\p{M}/gu, '');
 }
 
-export const PresetsModal: React.FC<PresetsModalProps> = ({ store, onClose }) => {
+export const PresetsModal: React.FC<PresetsModalProps> = ({ store, onClose, onOpenDocs }) => {
   const [query, setQuery] = useState('');
   const [showSyntax, setShowSyntax] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -112,6 +114,22 @@ export const PresetsModal: React.FC<PresetsModalProps> = ({ store, onClose }) =>
                 </tr>
               </tbody>
             </table>
+
+            {onOpenDocs && (
+              <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  className="text-btn active"
+                  onClick={() => {
+                    onClose();
+                    onOpenDocs('arkusz');
+                  }}
+                >
+                  <ExternalLink size={13} />
+                  <span>Otwórz pełną dokumentację</span>
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <>
