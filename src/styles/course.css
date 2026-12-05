@@ -51,20 +51,45 @@
 .power-meter span:nth-child(1) { background: var(--ink-muted); }
 .power-meter span:nth-child(2) { background: var(--accent); }
 .power-meter span:nth-child(3) { background: repeating-linear-gradient(45deg, var(--border), var(--border) 4px, var(--bg-subtle) 4px, var(--bg-subtle) 8px); }
-.concept-map-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-subtle); }
-.concept-map { position: relative; min-width: 480px; height: 390px; background-image: radial-gradient(var(--border) 1px, transparent 1px); background-size: 15px 15px; }
-.concept-map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.concept-map line { stroke: var(--border-strong); stroke-width: 1.5; }
-.concept-map line.connected { stroke: var(--accent); stroke-width: 2.5; }
-.concept-map button { position: absolute; transform: translate(-50%,-50%); max-width: 29%; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: 18px; background: var(--bg-surface); color: var(--ink); font: inherit; font-size: 13px; line-height: 1.2; cursor: pointer; }
-.concept-map button.related, .concept-map button:hover { border-color: var(--accent); }
-.concept-map button[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 650; }
-.concept-detail { border-left: 3px solid var(--accent); padding-left: 16px; }
+.concept-map-shell { margin: 18px 0; overflow: hidden; border: 1px solid #24323d; border-radius: 12px; background: #0b1117; box-shadow: 0 16px 44px rgb(10 16 22 / .18); }
+.concept-map-bar { display: flex; align-items: center; gap: 12px; padding: 9px 12px 9px 16px; border-bottom: 1px solid #1d2a33; background: #0f171e; color: #98afbc; font-size: 12.5px; line-height: 1.3; }
+.concept-map-bar > span { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; }
+.concept-map-bar svg { flex-shrink: 0; color: #5eead4; }
+.concept-map-bar button { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; padding: 5px 9px; border: 1px solid #2b3c48; border-radius: 6px; background: #16222b; color: #c6d7e0; font: inherit; font-size: 12px; cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
+.concept-map-bar button:hover { border-color: #4f7183; background: #1c2d38; color: #fff; }
+.concept-map-bar button:focus-visible { outline: 2px solid #67e8f9; outline-offset: 2px; }
+.concept-map-scroll { overflow: auto hidden; overscroll-behavior-x: contain; }
+.concept-map { position: relative; isolation: isolate; min-width: 620px; height: clamp(430px, 58vh, 590px); overflow: hidden; background: radial-gradient(circle at 50% 38%, rgb(45 212 191 / .075), transparent 48%), radial-gradient(ellipse at 50% 50%, #10202a 0%, #0a1218 64%, #070b0f 100%); }
+.concept-map::before { content: ''; position: absolute; inset: 0; z-index: 0; pointer-events: none; background-image: radial-gradient(circle, #2b4652 1px, transparent 1.2px); background-size: 18px 18px; opacity: .55; }
+.concept-map::after { content: ''; position: absolute; inset: 0; z-index: 3; pointer-events: none; box-shadow: inset 0 0 70px 12px rgb(5 8 11 / .75); }
+.concept-map-edges { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; }
+.concept-map-edges path { fill: none; stroke: rgb(147 190 208 / .22); stroke-width: 1.15; vector-effect: non-scaling-stroke; transition: stroke .18s, opacity .18s; }
+.concept-map-edges path.is-active { stroke: rgb(94 234 212 / .85); stroke-width: 1.7; }
+.concept-map-edges path.is-dim { stroke: rgb(147 190 208 / .07); }
+.concept-map-node { position: absolute; z-index: 2; transform: translate(-50%,-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; width: max-content; max-width: 180px; padding: 7px 10px 4px; border: 0; border-radius: 8px; background: none; color: #8fb3c2; font: inherit; font-size: 12.5px; line-height: 1.15; text-align: center; cursor: grab; touch-action: none; user-select: none; -webkit-touch-callout: none; transition: opacity .2s, color .18s; }
+.concept-map-node:hover { color: #e2f6f9; }
+.concept-map-node:focus-visible { outline: 2px solid #67e8f9; outline-offset: 3px; }
+.concept-map-node.is-related { color: #f7cf78; }
+.concept-map-node.is-selected { color: #7ff0dd; }
+.concept-map-node.is-dimmed { opacity: .36; }
+.concept-map-node.is-dimmed:hover { opacity: .9; }
+.concept-map-node.is-dragging { z-index: 5; color: #fff; cursor: grabbing; }
+.concept-node-dot { display: block; flex-shrink: 0; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 3px rgb(255 255 255 / .06), 0 0 12px currentColor; transition: transform .15s ease-out; }
+.concept-map-node:hover .concept-node-dot, .concept-map-node.is-selected .concept-node-dot { transform: scale(1.45); }
+.concept-node-label { display: block; text-shadow: 0 1px 3px #000, 0 0 10px #000; }
+.concept-map-node.is-selected .concept-node-label { font-weight: 650; }
+.concept-detail { border-left: 3px solid var(--accent); padding-left: 16px; margin-top: 20px; }
+.concept-detail h3 { margin: 0 0 10px; }
+.concept-detail ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.concept-detail li { position: relative; padding-left: 16px; }
+.concept-detail li::before { content: ''; position: absolute; left: 0; top: .62em; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .lecture-index dl > div { display: flex; padding: 7px 0; border-top: 1px solid var(--border); gap: 12px; }
 .lecture-index dt { min-width: 72px; font-family: var(--font-mono); color: var(--ink-muted); }
 .lecture-index dd { margin: 0; display: flex; flex-direction: column; }
 .course-map-link { display: inline-flex; gap: 5px; align-items: center; }
-@media (max-width: 560px) {
-  .concept-map { min-width: 0; height: 410px; }
-  .concept-map button { padding: 5px 6px; font-size: 12px; }
+@media (max-width: 700px) {
+  .concept-map-bar { flex-wrap: wrap; padding: 8px 10px 8px 12px; }
+  .concept-map-bar > span { flex-basis: 100%; }
+  .concept-map { height: 440px; min-width: 620px; }
+  .concept-map-node { font-size: 12px; }
 }

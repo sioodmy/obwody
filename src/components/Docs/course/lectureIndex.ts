@@ -34,26 +34,27 @@ export const lectureSources: LectureSource[] = [
   ] },
 ];
 
-// Współrzędne pozostają stałe po wyróżnieniu sąsiedztwa pojęcia.
+// Początkowy, ręcznie ułożony graf. Użytkownik może przeciągać węzły,
+// dlatego pozycje nie są już siatką sztywnych kolumn i wierszy.
 export const mapNodes = [
-  { id: 'topologia', label: 'Prawa Kirchhoffa', x: 100, y: 40 },
-  { id: 'dzielniki', label: 'Dzielniki', x: 320, y: 40 },
-  { id: 'zrodla', label: 'Źródła zastępcze', x: 540, y: 40 },
-  { id: 'wskazy', label: 'Wskazy RMS', x: 100, y: 120 },
-  { id: 'impedancja', label: 'Impedancja', x: 320, y: 120 },
-  { id: 'moc', label: 'Dopasowanie mocy', x: 540, y: 120 },
-  { id: 'filtr', label: 'Transmitancja', x: 100, y: 200 },
-  { id: 'macierze', label: 'Macierze czwórnika', x: 320, y: 200 },
-  { id: 'obciazenie', label: 'Impedancja wejściowa', x: 540, y: 200 },
-  { id: 'tem', label: 'Fala TEM', x: 100, y: 280 },
-  { id: 'rlgc', label: 'Odcinek linii', x: 320, y: 280 },
-  { id: 'laczenie', label: 'Kaskada', x: 540, y: 280 },
-  { id: 'propagacja', label: 'Propagacja', x: 100, y: 360 },
-  { id: 'transformacja', label: 'Odbicie', x: 320, y: 360 },
-  { id: 'wfs', label: 'Fala stojąca', x: 540, y: 360 },
-  { id: 'fale-mocy', label: 'Fale mocy', x: 100, y: 440 },
-  { id: 'vna', label: 'Parametry S', x: 320, y: 440 },
-  { id: 'straty', label: 'Straty mocy', x: 540, y: 440 },
+  { id: 'topologia', label: 'Prawa Kirchhoffa', x: 100, y: 150 },
+  { id: 'dzielniki', label: 'Dzielniki', x: 285, y: 68 },
+  { id: 'zrodla', label: 'Źródła zastępcze', x: 475, y: 108 },
+  { id: 'moc', label: 'Dopasowanie mocy', x: 660, y: 175 },
+  { id: 'wskazy', label: 'Wskazy RMS', x: 178, y: 268 },
+  { id: 'impedancja', label: 'Impedancja', x: 378, y: 212 },
+  { id: 'filtr', label: 'Transmitancja', x: 125, y: 388 },
+  { id: 'macierze', label: 'Macierze czwórnika', x: 560, y: 305 },
+  { id: 'obciazenie', label: 'Impedancja wejściowa', x: 730, y: 245 },
+  { id: 'laczenie', label: 'Kaskada', x: 750, y: 360 },
+  { id: 'tem', label: 'Fala TEM', x: 120, y: 485 },
+  { id: 'rlgc', label: 'Odcinek linii', x: 298, y: 458 },
+  { id: 'propagacja', label: 'Propagacja', x: 455, y: 520 },
+  { id: 'transformacja', label: 'Odbicie', x: 588, y: 470 },
+  { id: 'wfs', label: 'Fala stojąca', x: 758, y: 512 },
+  { id: 'fale-mocy', label: 'Fale mocy', x: 452, y: 382 },
+  { id: 'vna', label: 'Parametry S', x: 622, y: 378 },
+  { id: 'straty', label: 'Straty mocy', x: 820, y: 455 },
 ] as const;
 
 export type MapId = typeof mapNodes[number]['id'];
