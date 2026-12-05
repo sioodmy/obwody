@@ -16,11 +16,15 @@ function Supply({ x, y, label }: { x: number; y: number; label: string }) {
   return <><circle cx={x} cy={y} r="16" className="course-symbol" /><Wire d={`M${x} ${y + 9}v-18m-5 5 5-5 5 5`} /><Label x={x - 28} y={y + 4}>{label}</Label></>;
 }
 
-export type FigureId = 'line-cell' | 'bridge' | 'networks' | 'scattering' | 'ports' | 'sources' | 'arrows' | 'node' | 'star' | 'divider' | 'ladder' | 'meshes' | 'ac' | 'pulse' | 'switch';
-export function Figure({ kind, shuntFirst = false }: { kind: FigureId; shuntFirst?: boolean }) {
+export type FigureId = 'loaded-rc' | 'line-cell' | 'bridge' | 'networks' | 'scattering' | 'ports' | 'sources' | 'arrows' | 'node' | 'star' | 'divider' | 'ladder' | 'meshes' | 'ac' | 'pulse' | 'switch';
+export function Figure({ kind, shuntFirst = false, drawingOnly = false }: { kind: FigureId; shuntFirst?: boolean; drawingOnly?: boolean }) {
   let drawing: ReactNode;
   let caption: string;
   switch (kind) {
+    case 'loaded-rc':
+      caption = 'Za rezystorem szeregowym R₁ znajdują się równoległe gałęzie kondensatora i odbiornika R₂.';
+      drawing = <><Wire d="M56 133V45H304V133ZM202 45v39m0 9v40m-16-49h32m-32 9h32"/><Supply x={56} y={90} label="E"/><Resistor x={132} y={45} label="R₁"/><Resistor x={304} y={90} vertical label="R₂"/><Label x={231} y={93}>C</Label><Dot x={202} y={45}/><Dot x={202} y={133}/></>;
+      break;
     case 'line-cell':
       caption = 'Jeden odcinek linii o długości Δz. R′ i L′ opisują drogę wzdłuż przewodów, a G′ i C′ gałęzie między przewodami.';
       drawing = <><Wire d="M22 51H125c0-16 13-16 13 0c0-16 13-16 13 0c0-16 13-16 13 0H357M22 130H357M219 51v79M296 51v34m0 8v37m-13-45h26m-26 8h26"/>
@@ -101,6 +105,7 @@ export function Figure({ kind, shuntFirst = false }: { kind: FigureId; shuntFirs
       caption = 'Przebieg do zadania. Na osi poziomej czas w sekundach, na pionowej napięcie w woltach.';
       drawing = <><Wire d="M42 138V19M32 130H350" />{[0, 1, 2, 3, 4].map(t => <Label key={t} x={42 + 69*t} y={150}>{t}</Label>)}<Label x={26} y={88}>2</Label><Label x={26} y={42}>4</Label><Label x={51} y={16}>u [V]</Label><Label x={350} y={152}>t [s]</Label><path d="M42 130V84H111L180 38H249V130H332" className="course-trace" /></>;
   }
+  if (drawingOnly) return <>{drawing}</>;
   return <figure className="course-figure"><svg viewBox="0 0 380 165" role="img" aria-label={caption}>{drawing}</svg><figcaption>{caption}</figcaption></figure>;
 }
 

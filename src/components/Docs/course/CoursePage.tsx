@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, BookOpen, FlaskConical, RotateCcw } from 'lucide-react';
+import { ArrowRight, BookOpen, FlaskConical, PlayCircle, RotateCcw } from 'lucide-react';
 import { KatexMath } from '../../common/KatexMath';
 import { SectionHeading } from '../DocsPrimitives';
 import { buildDocsHash } from '../docsRoute';
 import type { DocsPageProps } from '../pages/StartPages';
 import { chapters, type Chapter } from './lessons';
 import { CourseLab, FilterExperiment, RampExperiment } from './Labs';
+import { LessonFilm } from './films/LessonFilm';
 import { Figure, ResistorNetworkFigure } from './Figures';
 import { generateExam } from './examGenerator';
 import { exam, practice, type Question } from './questions';
@@ -103,6 +104,7 @@ const labTitles: Record<Chapter['id'], string> = {
   'kurs-rozproszenie': 'Dokąd płynie moc?',
 };
 export function CoursePage({ chapter, onSelectSection }: { chapter: Chapter } & Pick<DocsPageProps, 'onSelectSection'>) {
+  const [film, setFilm] = useState<Chapter['topics'][number] | null>(null);
   const index = chapters.indexOf(chapter);
   return <>
     <nav className="course-path" aria-label="Przebieg kursu">{chapters.map((c,i) =>
@@ -111,6 +113,7 @@ export function CoursePage({ chapter, onSelectSection }: { chapter: Chapter } & 
     <a className="course-map-link" href={buildDocsHash('mapa-pojec')}>Mapa pojęć i wykładów <ArrowRight size={14} /></a>
     {chapter.topics.map(topic => <section key={topic.id}>
       <SectionHeading id={topic.id} pageId={chapter.id} onSelectSection={onSelectSection}>{topic.title}</SectionHeading>
+      <button className="course-film-launch" type="button" aria-haspopup="dialog" aria-label={'Obejrzyj animację: '+topic.title} onClick={() => setFilm(topic)}><PlayCircle size={16}/> Obejrzyj animację</button>
       {(topic.id === 'wrota' || topic.id === 'macierze') && <Figure kind="ports" />}
       {topic.id === 'rlgc' && <Figure kind="line-cell" />}
       {topic.id === 'mostek' && <Figure kind="bridge" />}
@@ -134,6 +137,7 @@ export function CoursePage({ chapter, onSelectSection }: { chapter: Chapter } & 
     </section>)}
     <SectionHeading id="laboratorium" pageId={chapter.id} onSelectSection={onSelectSection}><FlaskConical size={18}/> {labTitles[chapter.id]}</SectionHeading>
     <CourseLab id={chapter.id} />
+    {film && <LessonFilm topic={film} onClose={() => setFilm(null)} />}
     <SectionHeading id="quiz" pageId={chapter.id} onSelectSection={onSelectSection}>Sprawdź się</SectionHeading>
     <Quiz questions={practice.filter(q => q.chapter === chapter.id)} />
   </>;
