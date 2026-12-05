@@ -383,7 +383,6 @@ export function useWorkspaceStore() {
         };
       });
       setSelection({ type: 'component', id: newId });
-      setInspectorOpen(true);
       return newId;
     },
     [commitDoc, placementRotation]
@@ -422,7 +421,6 @@ export function useWorkspaceStore() {
       };
     });
     setSelection({ type: 'component', id });
-    setInspectorOpen(true);
   }, [commitDoc]);
 
   /** Drag component AND rubber-band any wire endpoints connected to its pins so wiring stays intact! */
@@ -740,7 +738,6 @@ export function useWorkspaceStore() {
         };
       });
       setSelection({ type: 'component', id: newId });
-      setInspectorOpen(true);
     } else if (selection.type === 'math') {
       const mb = doc.mathBlocks.find((b) => b.id === selection.id);
       if (!mb) return;

@@ -550,7 +550,6 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
     const comp = doc.circuit.components.find((x) => x.id === compId);
     if (!comp) return;
     store.setSelection({ type: 'component', id: compId });
-    store.setInspectorOpen(true);
 
     const startWorld = clientToWorld(e.clientX, e.clientY);
     const origX = comp.x;
@@ -1676,7 +1675,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
             onPointerDown={(e) => e.stopPropagation()}
           >
             <span>
-              <strong>Podpowiedź:</strong> najedź myszką na element lub przewód, by zmierzyć U i I · kliknij element, by go edytować · dwuklik na tło dodaje wzór
+              <strong>Podpowiedź:</strong> najedź myszką na element lub przewód, by zmierzyć U i I · kliknij element, by go zaznaczyć · dwuklik otwiera edycję · dwuklik na tło dodaje wzór
             </span>
             {onOpenHelp && (
               <button

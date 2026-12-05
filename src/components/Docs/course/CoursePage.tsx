@@ -6,6 +6,7 @@ import { buildDocsHash } from '../docsRoute';
 import type { DocsPageProps } from '../pages/StartPages';
 import { chapters, type Chapter } from './lessons';
 import { CourseLab, FilterExperiment, RampExperiment } from './Labs';
+import { CourseText } from './CourseText';
 import { LessonFilm } from './films/LessonFilm';
 import { Figure, ResistorNetworkFigure } from './Figures';
 import { generateExam } from './examGenerator';
@@ -74,15 +75,15 @@ function Quiz({ questions, seed, onDraw }: { questions: Question[]; seed?: numbe
       const ok = gradeQuestion(q, answers[i]);
       return <fieldset className="course-question" key={q.title}>
         <legend>{i+1}. {q.title} <small>{q.points ?? 1} pkt</small></legend>
-        <p>{q.prompt}</p>
+        <p><CourseText text={q.prompt} /></p>
         {q.figure && <Figure kind={q.figure} shuntFirst={q.shuntFirst} />}
         {q.circuit && <ResistorNetworkFigure circuit={q.circuit} />}
         {q.choices.map((choice,j) => <label key={choice} className={'course-choice'+(submitted && q.correct.includes(j) ? ' course-right' : '')}>
           <input type="checkbox" checked={answers[i].includes(j)} disabled={submitted} onChange={e => {
             const checked = e.target.checked;
             setAnswers(prev => prev.map((row,k) => k === i ? checked ? [...row,j] : row.filter(x => x !== j) : row));
-          }} /><span>{choice}</span></label>)}
-        {submitted && <div className="course-feedback"><strong>{ok ? 'Poprawnie.' : 'Wróć do tego pytania.'}</strong> Poprawne odpowiedzi: {q.correct.map(j => q.choices[j]).join(' · ')}<p>{q.why}</p>
+          }} /><span><CourseText text={choice} /></span></label>)}
+        {submitted && <div className="course-feedback"><strong>{ok ? 'Poprawnie.' : 'Wróć do tego pytania.'}</strong> Poprawne odpowiedzi: {q.correct.map((j,k) => <span key={j}>{k ? ' · ' : ''}<CourseText text={q.choices[j]} /></span>)}<p><CourseText text={q.why} /></p>
           {isExam && <a href={buildDocsHash(q.chapter,q.topic)}>Powtórz zagadnienie <ArrowRight size={13} /></a>}</div>}
       </fieldset>;
     })}
@@ -110,7 +111,7 @@ export function CoursePage({ chapter, onSelectSection }: { chapter: Chapter } & 
     <nav className="course-path" aria-label="Przebieg kursu">{chapters.map((c,i) =>
       <a key={c.id} href={buildDocsHash(c.id)} aria-current={c === chapter ? 'step' : undefined} aria-label={`Lekcja ${i+1}: ${c.title}`} title={c.title}>{i+1}</a>
     )}<span>Lekcja {index+1} z {chapters.length}</span></nav>
-    <a className="course-map-link" href={buildDocsHash('mapa-pojec')}>Mapa pojęć i wykładów <ArrowRight size={14} /></a>
+    <a className="course-map-link" href={buildDocsHash('mapa-pojec')}>Mapa pojęć <ArrowRight size={14} /></a>
     {chapter.topics.map(topic => <section key={topic.id}>
       <SectionHeading id={topic.id} pageId={chapter.id} onSelectSection={onSelectSection}>{topic.title}</SectionHeading>
       <button className="course-film-launch" type="button" aria-haspopup="dialog" aria-label={'Obejrzyj animację: '+topic.title} onClick={() => setFilm(topic)}><PlayCircle size={16}/> Obejrzyj animację</button>
@@ -122,15 +123,15 @@ export function CoursePage({ chapter, onSelectSection }: { chapter: Chapter } & 
       {topic.id === 'zrodla' && <Figure kind="sources" />}
       {topic.id === 'ladunek' && <Figure kind="arrows" />}
       {topic.id === 'gwiazda' && <Figure kind="star" />}
-      {topic.text.map(p => <p key={p}>{p}</p>)}
+      {topic.text.map(p => <p key={p}><CourseText text={p} /></p>)}
       <div className="course-formula"><KatexMath tex={topic.formula} displayMode /></div>
       {topic.id === 'impedancja' && <Figure kind="ac" />}
       {topic.id === 'mnw' && <Figure kind="node" />}
       {topic.id === 'mpo' && <Figure kind="meshes" />}
       {topic.id === 'dzielniki' && <Figure kind="divider" />}
       {topic.id === 'pamiec' && <Figure kind="switch" />}
-      <div className="course-worked"><h3><BookOpen size={16}/> Zadanie do rozwiązania</h3><p>{topic.problem}</p>
-        <details><summary>Prześledź rozwiązanie</summary><ol>{topic.steps.map(s => <li key={s}>{s}</li>)}</ol></details>
+      <div className="course-worked"><h3><BookOpen size={16}/> Zadanie do rozwiązania</h3><p><CourseText text={topic.problem} /></p>
+        <details><summary>Prześledź rozwiązanie</summary><ol>{topic.steps.map(s => <li key={s}><CourseText text={s} /></li>)}</ol></details>
       </div>
       {topic.id === 'filtr' && <FilterExperiment />}
       {topic.id === 'heaviside' && <RampExperiment />}

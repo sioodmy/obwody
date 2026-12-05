@@ -115,7 +115,7 @@ export const QuickHelpModal: React.FC<QuickHelpModalProps> = ({
                     <strong>Dodaj Masę (GND) i ustaw wartości</strong>
                     <p>
                       Każdy zamknięty obwód lubi mieć jedną <strong>Masę</strong> (<kbd className="kbd-chip">G</kbd>) — to punkt odniesienia 0 V.
-                      Kliknij dowolny element (lub kliknij go dwukrotnie), aby wpisać jego wartość po prawej (np. <code>100</code>, <code>4.7k</code>, <code>10u</code>).
+                      Kliknij dwukrotnie dowolny element, aby wpisać jego wartość po prawej (np. <code>100</code>, <code>4.7k</code>, <code>10u</code>).
                     </p>
                   </div>
                 </div>
@@ -287,7 +287,7 @@ export const QuickHelpModal: React.FC<QuickHelpModalProps> = ({
                   <div>
                     <strong>„Chcę narysować wykres u(t), wykres wskazowy AC albo rezonans (Bode)”</strong>
                     <div className="help-task-desc">
-                      Kliknij dowolny element na schemacie i naciśnij przycisk <strong>Pokaż wykres u(t), i(t)</strong> w panelu po prawej, albo użyj narzędzia <strong>Wykres</strong> (<kbd className="kbd-chip">P</kbd>).
+                      Kliknij dwukrotnie dowolny element na schemacie i naciśnij przycisk <strong>Pokaż wykres u(t), i(t)</strong> w panelu po prawej, albo użyj narzędzia <strong>Wykres</strong> (<kbd className="kbd-chip">P</kbd>).
                     </div>
                   </div>
                   <button

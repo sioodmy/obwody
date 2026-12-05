@@ -701,8 +701,8 @@ export const CircuitProbeTooltip: React.FC<CircuitProbeTooltipProps> = ({
         )}
         <div className="probe-hint">
           {comp.kind === 'switch_spst' || comp.kind === 'switch_spdt'
-            ? 'Dwuklik przełącza stan · klik = opcje'
-            : 'Kliknij, by edytować · dwuklik = wartość'}
+            ? 'Dwuklik przełącza stan i otwiera opcje · klik = zaznaczenie'
+            : 'Klik = zaznaczenie · dwuklik = edycja wartości i opcji'}
         </div>
       </>
     );

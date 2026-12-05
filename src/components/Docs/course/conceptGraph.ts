@@ -4,36 +4,6 @@ export const topicIndex = new Map(chapters.flatMap(chapter => chapter.topics.map
   [topic.id, { chapter: chapter.id, title: topic.title }] as const
 )));
 
-interface LectureSource {
-  title: string;
-  source: string;
-  readings: [pages: string, ...topics: string[]][];
-}
-
-export const lectureSources: LectureSource[] = [
-  { title: 'Wykład 1 · Podstawy obwodów', source: 'Tomasz Świątek, „Teoria Obwodów – notatki do wykładu 1”', readings: [
-    ['2–6', 'ladunek', 'modele', 'topologia'], ['7–10', 'topologia', 'modele'], ['11–15', 'zrodla'],
-    ['16–19', 'dzielniki', 'gwiazda'],
-  ] },
-  { title: 'Wykład 2 · Metoda symboliczna', source: 'Wiktor Dębek, „Teoria Obwodów. Metoda symboliczna”', readings: [
-    ['3–5', 'wskazy', 'impedancja'], ['6–9', 'zrodla'], ['10–15', 'impedancja', 'dzielniki', 'oczka-ze-zrodlem'],
-    ['16', 'wskazy'], ['17', 'filtr', 'dobor-rc'],
-  ] },
-  { title: 'Wykład 3 · Redukcja obwodu i moc', source: 'Karol Żachowski, „Notatka. Wykład nr 3”', readings: [
-    ['3–7', 'mostek', 'dzielniki', 'gwiazda'], ['8–17', 'zrodla'], ['18', 'pomiar-zrodla'],
-    ['19–26', 'moc', 'bilans'], ['27–30', 'bilans', 'moc'],
-  ] },
-  { title: 'Czwórniki', source: 'Prezentacja „Elementy teorii czwórników. Układy wielowrotowe”', readings: [
-    ['2–6', 'macierze'], ['7–9', 'operator', 'obciazenie'], ['10–15', 'pomiary-wrot'],
-    ['16–20', 'struktury'], ['21', 'obciazenie'], ['22–28', 'laczenie'], ['29–36', 'pomiary-wrot', 'kaskada-rlc'],
-  ] },
-  { title: 'Układy o stałych rozłożonych', source: 'Prezentacja „Układy o stałych rozłożonych”', readings: [
-    ['2–12', 'tem', 'straty'], ['13–15', 'rlgc', 'propagacja'], ['16–20', 'transformacja'],
-    ['21–25', 'wfs', 'transformacja'], ['26–28', 'straty'], ['29–31', 'fale-mocy', 'vna'],
-    ['32–37', 'straty', 'vna'],
-  ] },
-];
-
 // Początkowy, ręcznie ułożony graf. Użytkownik może przeciągać węzły,
 // dlatego pozycje nie są już siatką sztywnych kolumn i wierszy.
 export const mapNodes = [

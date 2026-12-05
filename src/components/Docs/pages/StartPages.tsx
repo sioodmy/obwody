@@ -27,7 +27,7 @@ export const WprowadzeniePage: React.FC<DocsPageProps> = ({
     <div>
       <div className="course-entry"><div><strong>Kurs egzaminacyjny z teorii obwodów</strong><p>Przejdź od pierwszego bilansu prądów do samodzielnego rozwiązania arkusza.</p></div>
         <a className="docs-cta-btn" href="#/docs/kurs-podstawy">Rozpocznij kurs</a>
-        <a href="#/docs/mapa-pojec">Mapa pojęć i wykładów</a>
+        <a href="#/docs/mapa-pojec">Mapa pojęć</a>
         <a href="#/docs/kurs-egzamin">Egzamin próbny</a>
       </div>
       <SectionHeading id="co-oblicza-obwody" pageId="wprowadzenie" onSelectSection={onSelectSection}>
@@ -177,7 +177,7 @@ export const SzybkiStartPage: React.FC<DocsPageProps> = ({
           kierunek załamania L, a kliknięcie w pin lub inny przewód kończy ścieżkę i automatycznie stawia kropkę węzła.
         </li>
         <li>
-          Kliknij element, aby zmienić jego oznaczenie i wartość w panelu po prawej (np. <code>100</code>, <code>4.7k</code> lub <code>10u</code>).
+          Kliknij dwukrotnie element, aby otworzyć edycję oznaczenia i wartości w panelu po prawej (np. <code>100</code>, <code>4.7k</code> lub <code>10u</code>).
           Symulacja aktualizuje się natychmiast po każdej zmianie.
         </li>
         <li>

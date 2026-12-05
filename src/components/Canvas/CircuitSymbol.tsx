@@ -439,9 +439,8 @@ export const CircuitSymbol: React.FC<CircuitSymbolProps> = React.memo(
         onDoubleClick={(e) => {
           if (comp.kind === 'switch_spst' || comp.kind === 'switch_spdt') {
             onToggleSwitch?.(e);
-          } else {
-            onDoubleClickEdit?.(e);
           }
+          onDoubleClickEdit?.(e);
         }}
       >
         {/* Invisible hit box for easy selection */}

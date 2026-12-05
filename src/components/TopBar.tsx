@@ -399,7 +399,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           'select',
           'Zaznacz',
           'Zaznacz i przesuwaj',
-          'Kliknij element, by zmienić jego wartość, albo przeciągnij go na inne miejsce.',
+          'Kliknij element, aby go zaznaczyć, a dwuklikiem otwórz edycję wartości. Przeciąganie zmienia położenie.',
           'V',
           <MousePointer2 size={14} />
         )}

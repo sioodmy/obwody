@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } fro
 import { Move, RotateCcw } from 'lucide-react';
 import { SectionHeading } from '../DocsPrimitives';
 import { buildDocsHash } from '../docsRoute';
-import { connections, lectureSources, mapNodes, topicIndex, type MapId } from './lectureIndex';
+import { connections, mapNodes, topicIndex, type MapId } from './conceptGraph';
 
 const WIDTH = 900;
 const HEIGHT = 560;
@@ -150,10 +150,5 @@ export function ConceptMap({ onSelectSection }: { onSelectSection: (id: string) 
       <h3><TopicLink id={selected}/></h3>
       <ul>{links.map(([a, b, reason]) => <li key={a + b}>{reason} <TopicLink id={a === selected ? b : a}/></li>)}</ul>
     </section>
-    <SectionHeading id="wyklady" pageId="mapa-pojec" onSelectSection={onSelectSection}>Lekcje według materiałów z wykładów</SectionHeading>
-    {lectureSources.map(source => <section key={source.title} className="lecture-index"><h3>{source.title}</h3>
-      <p>{source.source}</p><dl>{source.readings.map(([pages, ...ids]) => <div key={pages}>
-        <dt>s. {pages}</dt><dd>{ids.map(id => <TopicLink key={id} id={id}/>)}</dd>
-      </div>)}</dl></section>)}
   </>;
 }

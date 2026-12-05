@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import React from 'react';
 import { renderToString } from 'react-dom/server';
-import { gradeQuestion } from '../src/components/Docs/course/CoursePage';
+import { CoursePage, gradeQuestion } from '../src/components/Docs/course/CoursePage';
+import { CourseText } from '../src/components/Docs/course/CourseText';
+import { chapters } from '../src/components/Docs/course/lessons';
 import { exam, practice } from '../src/components/Docs/course/questions';
 import { App } from '../src/App';
 import { DocsLayout } from '../src/components/Docs/DocsLayout';
@@ -107,6 +109,31 @@ describe('Documentation routes, SSR rendering & interactive demos', () => {
   }
 });
 
+describe('Zapis matematyczny w kursie', () => {
+  it('zamienia podkreślnik i daszek na indeksy', () => {
+    const html = renderToString(React.createElement(CourseText, {
+      text: 'E_Th = 12 V, U_AB oraz Z_{obc}, x^2',
+    }));
+    expect(html).toContain('E<sub>Th</sub>');
+    expect(html).toContain('U<sub>AB</sub>');
+    expect(html).toContain('Z<sub>obc</sub>');
+    expect(html).toContain('x<sup>2</sup>');
+  });
+
+  it('renderuje zadania w .course-worked bez surowych oznaczeń', () => {
+    const chapter = chapters.find(c => c.id === 'kurs-ac')!;
+    const html = renderToString(React.createElement(CoursePage, {
+      chapter,
+      onSelectSection: () => {},
+    }));
+    expect(html).toContain('E<sub>Th</sub>');
+    expect(html).toContain('Z<sub>C</sub>');
+    const worked = html.match(/<div class="course-worked">[\s\S]*?<\/div>/g) ?? [];
+    expect(worked.length).toBeGreaterThan(0);
+    expect(worked.join('')).not.toMatch(/_[A-Za-z]/);
+  });
+});
+
 describe('Kurs egzaminacyjny', () => {
   it('requires every correct choice and rejects additional choices', () => {
     for (const q of [...practice, ...exam]) {
@@ -127,11 +154,10 @@ describe('Kurs egzaminacyjny', () => {
   });
 });
 
-describe('Mapa pojęć i indeks wykładów', () => {
-  it('resolves every reading and graph node to a rendered, searchable section', async () => {
-    const { lectureSources, mapNodes, connections, topicIndex } = await import('../src/components/Docs/course/lectureIndex');
-    const readings = lectureSources.flatMap(s => s.readings.flatMap(([, ...ids]) => ids));
-    for (const id of new Set([...readings, ...mapNodes.map(n => n.id)])) {
+describe('Mapa pojęć', () => {
+  it('resolves every graph node to a rendered, searchable section', async () => {
+    const { mapNodes, connections, topicIndex } = await import('../src/components/Docs/course/conceptGraph');
+    for (const id of new Set(mapNodes.map(n => n.id))) {
       const topic = topicIndex.get(id);
       expect(topic, id).toBeDefined();
       expect(DOCS_SEARCH_ITEMS.some(item => item.pageId === topic!.chapter && item.sectionId === id)).toBe(true);

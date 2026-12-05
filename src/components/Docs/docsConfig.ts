@@ -95,9 +95,9 @@ export const DOCS_PAGES: DocsPageMeta[] = [
       { id: 'czeste-bledy', label: 'Najczęstsze pułapki' },
     ],
   },
-  { id: 'mapa-pojec', title: 'Mapa pojęć i wykładów', group: 'Kurs egzaminacyjny',
-    description: 'Prześledź związki między tematami teorii obwodów albo znajdź lekcję odpowiadającą stronie prezentacji lub notatek.',
-    toc: [{ id: 'graf', label: 'Graf pojęć' }, { id: 'wyklady', label: 'Materiały z wykładów' }],
+  { id: 'mapa-pojec', title: 'Mapa pojęć', group: 'Kurs egzaminacyjny',
+    description: 'Prześledź związki między tematami teorii obwodów i przejdź do powiązanej lekcji.',
+    toc: [{ id: 'graf', label: 'Graf pojęć' }],
   },
   ...chapters.map(c => ({
     id: c.id, title: c.title, description: c.intro, group: 'Kurs egzaminacyjny',
