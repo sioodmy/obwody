@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+needs_build() {
+  [ ! -f dist-mcp/server.mjs ] && return 0
+  find mcp src -name '*.ts' -newer dist-mcp/server.mjs -print -quit | grep -q .
+}
+
+if needs_build; then
+  if command -v npm >/dev/null 2>&1; then
+    npm run -s mcp:build >&2
+  elif command -v nix-shell >/dev/null 2>&1; then
+    nix-shell --run "npm run -s mcp:build" >&2
+  else
+    echo "obwody-mcp: neither npm nor nix-shell is available to build dist-mcp/server.mjs" >&2
+    exit 1
+  fi
+fi
+
+if command -v node >/dev/null 2>&1; then
+  exec node "$ROOT/dist-mcp/server.mjs"
+elif command -v nix-shell >/dev/null 2>&1; then
+  exec nix-shell "$ROOT/shell.nix" --run "exec node '$ROOT/dist-mcp/server.mjs'"
+else
+  echo "obwody-mcp: node is not available (install Node 20+ or use nix-shell)" >&2
+  exit 1
+fi

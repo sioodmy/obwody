@@ -499,7 +499,7 @@ export const PlotBlockView: React.FC<PlotBlockViewProps> = React.memo(
           >
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
               <div>
-                <label className="field-label">Tytuł</label>
+                <label className="field-label">Tytuł wykresu</label>
                 <input
                   className="field-input"
                   value={plot.title}
@@ -513,10 +513,10 @@ export const PlotBlockView: React.FC<PlotBlockViewProps> = React.memo(
                   value={plot.kind}
                   onChange={(e) => onUpdate({ kind: e.target.value as PlotKind })}
                 >
-                  <option value="time">Czasowy f(t) / u(t)</option>
-                  <option value="phasor">Wykres wskazowy</option>
-                  <option value="bode">Charakterystyka |H(jω)|</option>
-                  <option value="polezero">Zera i bieguny (s)</option>
+                  <option value="time">Przebieg w czasie u(t), i(t)</option>
+                  <option value="phasor">Wykres wskazowy (AC)</option>
+                  <option value="bode">Rezonans / Bode |H(jω)|</option>
+                  <option value="polezero">Zera i bieguny (Laplace s)</option>
                 </select>
               </div>
             </div>
@@ -524,7 +524,7 @@ export const PlotBlockView: React.FC<PlotBlockViewProps> = React.memo(
             {(plot.kind === 'time' || plot.kind === 'bode') && (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: 6, alignItems: 'end' }}>
                 <div>
-                  <label className="field-label">{plot.kind === 'bode' ? 'ω min' : 't min'}</label>
+                  <label className="field-label">{plot.kind === 'bode' ? 'ω min [rad/s]' : 't min [s]'}</label>
                   <input
                     className="field-input"
                     type="number"
@@ -534,7 +534,7 @@ export const PlotBlockView: React.FC<PlotBlockViewProps> = React.memo(
                   />
                 </div>
                 <div>
-                  <label className="field-label">{plot.kind === 'bode' ? 'ω max' : 't max'}</label>
+                  <label className="field-label">{plot.kind === 'bode' ? 'ω max [rad/s]' : 't max [s]'}</label>
                   <input
                     className="field-input"
                     type="number"
@@ -556,10 +556,109 @@ export const PlotBlockView: React.FC<PlotBlockViewProps> = React.memo(
               </div>
             )}
 
+            {plot.kind === 'time' && (
+              <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, color: 'var(--ink-muted)', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={!!plot.showDecomposition}
+                  onChange={(e) => onUpdate({ showDecomposition: e.target.checked })}
+                />
+                Pokaż rozkład na składową ustaloną i przejściową (dla Laplace’a)
+              </label>
+            )}
+
+            {/* 1-click quick-add signal picker from current circuit & worksheet */}
+            {(() => {
+              const suggestions: Array<{ expr: string; label: string }> = [];
+              const passives = circuit.components.filter((cp) =>
+                ['resistor', 'inductor', 'capacitor', 'voltage_source', 'current_source'].includes(cp.kind)
+              );
+              if (plot.kind === 'time') {
+                if (laplaceResult?.ok) {
+                  for (const k of laplaceResult.availableKeys.slice(0, 6)) {
+                    const [pref, tgt] = k.key.split(':');
+                    suggestions.push({
+                      expr: `laplace_${pref}(${tgt})`,
+                      label: `${pref.toLowerCase()}_${tgt}(t) [Laplace]`,
+                    });
+                  }
+                }
+                for (const cp of passives.slice(0, 4)) {
+                  suggestions.push({ expr: `u(${cp.label})`, label: `u(${cp.label})` });
+                  suggestions.push({ expr: `i(${cp.label})`, label: `i(${cp.label})` });
+                }
+                for (const [name, entry] of Object.entries(worksheetResult.env)) {
+                  if (entry.kind === 'func' || entry.kind === 'laplace') {
+                    suggestions.push({ expr: `${name}(t)`, label: `${name}(t)` });
+                  }
+                }
+              } else if (plot.kind === 'phasor') {
+                for (const cp of passives.slice(0, 5)) {
+                  suggestions.push({ expr: `U(${cp.label})`, label: `U(${cp.label})` });
+                  suggestions.push({ expr: `I(${cp.label})`, label: `I(${cp.label})` });
+                }
+              } else if (plot.kind === 'bode') {
+                for (const cp of passives.slice(0, 5)) {
+                  suggestions.push({ expr: `U(${cp.label})`, label: `|U(${cp.label})|` });
+                  suggestions.push({ expr: `I(${cp.label})`, label: `|I(${cp.label})|` });
+                }
+              } else if (plot.kind === 'polezero' && laplaceResult?.ok) {
+                for (const k of laplaceResult.availableKeys.slice(0, 6)) {
+                  const [pref, tgt] = k.key.split(':');
+                  suggestions.push({ expr: `laplace_${pref}(${tgt})`, label: `${pref}(${tgt})` });
+                }
+              }
+
+              const unique = suggestions.filter(
+                (s, i, arr) => arr.findIndex((x) => x.expr === s.expr) === i
+              );
+              if (unique.length === 0) return null;
+
+              return (
+                <div>
+                  <span className="field-label">Kliknij, aby dodać wielkość ze schematu:</span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3 }}>
+                    {unique.slice(0, 10).map((sg) => {
+                      const already = plot.series.some((ser) => ser.expr.trim() === sg.expr);
+                      return (
+                        <button
+                          key={sg.expr}
+                          type="button"
+                          className={`mini-chip-btn ${already ? 'accent' : ''}`}
+                          onClick={() => {
+                            if (already) {
+                              onUpdate({ series: plot.series.filter((ser) => ser.expr.trim() !== sg.expr) });
+                            } else {
+                              const nextSeries =
+                                plot.kind === 'bode' || plot.kind === 'polezero'
+                                  ? [{ id: `s_${Date.now()}`, expr: sg.expr, label: sg.label, color: TRACE_COLORS[0] }]
+                                  : [
+                                      ...plot.series,
+                                      {
+                                        id: `s_${Date.now()}`,
+                                        expr: sg.expr,
+                                        label: sg.label,
+                                        color: TRACE_COLORS[plot.series.length % TRACE_COLORS.length],
+                                      },
+                                    ];
+                              onUpdate({ series: nextSeries });
+                            }
+                          }}
+                        >
+                          {already ? '✓ ' : '+ '}
+                          {sg.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                 <span className="field-label" style={{ marginBottom: 0 }}>
-                  Serie (np. u(C), i(L), laplace_U(C), f4a(t))
+                  Rysowane krzywe (możesz też wpisać wzór w t)
                 </span>
                 <button
                   type="button"
@@ -579,7 +678,7 @@ export const PlotBlockView: React.FC<PlotBlockViewProps> = React.memo(
                     })
                   }
                 >
-                  <Plus size={12} /> Dodaj
+                  <Plus size={12} /> Własny wzór
                 </button>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -596,17 +695,25 @@ export const PlotBlockView: React.FC<PlotBlockViewProps> = React.memo(
                     />
                     <input
                       className="field-input"
-                      placeholder="u(C) lub sin(2*t)"
+                      placeholder="np. u(C), i(L), laplace_U(C), sin(2*t)"
                       value={s.expr}
                       onChange={(e) => {
+                        const val = e.target.value;
                         const next = plot.series.map((it, i) =>
-                          i === idx ? { ...it, expr: e.target.value, label: it.label || e.target.value } : it
+                          i === idx
+                            ? {
+                                ...it,
+                                expr: val,
+                                label: !it.label || it.label === it.expr ? val : it.label,
+                              }
+                            : it
                         );
                         onUpdate({ series: next });
                       }}
                     />
                     <button
                       type="button"
+                      title="Usuń krzywą"
                       onClick={() => onUpdate({ series: plot.series.filter((_, i) => i !== idx) })}
                       style={{ color: 'var(--ink-muted)', padding: 2 }}
                     >
@@ -615,6 +722,17 @@ export const PlotBlockView: React.FC<PlotBlockViewProps> = React.memo(
                   </div>
                 ))}
               </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 2 }}>
+              <button
+                type="button"
+                className="text-btn active"
+                style={{ height: 26, fontSize: 11.5 }}
+                onClick={() => setConfigOpen(false)}
+              >
+                Gotowe — pokaż wykres
+              </button>
             </div>
           </div>
         ) : (

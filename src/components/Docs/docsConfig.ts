@@ -1,3 +1,4 @@
+import { chapters, courseIds } from './course/lessons';
 import type { DocsPageId } from './docsRoute';
 
 export interface DocsTocItem {
@@ -52,6 +53,7 @@ export const DOCS_SIDEBAR_GROUPS: DocsSidebarGroup[] = [
     title: 'Start',
     pages: ['wprowadzenie', 'szybki-start'],
   },
+  { title: 'Kurs egzaminacyjny', pages: ['mapa-pojec', ...courseIds, 'kurs-egzamin'] },
   {
     title: 'Edytor i symulacja',
     pages: ['edytor-schematow', 'symulacja-i-sonda'],
@@ -92,6 +94,18 @@ export const DOCS_PAGES: DocsPageMeta[] = [
       { id: 'pierwsze-obliczenia', label: 'Pierwszy arkusz obliczeniowy' },
       { id: 'czeste-bledy', label: 'Najczęstsze pułapki' },
     ],
+  },
+  { id: 'mapa-pojec', title: 'Mapa pojęć i wykładów', group: 'Kurs egzaminacyjny',
+    description: 'Prześledź związki między tematami teorii obwodów albo znajdź lekcję odpowiadającą stronie prezentacji lub notatek.',
+    toc: [{ id: 'graf', label: 'Graf pojęć' }, { id: 'wyklady', label: 'Materiały z wykładów' }],
+  },
+  ...chapters.map(c => ({
+    id: c.id, title: c.title, description: c.intro, group: 'Kurs egzaminacyjny',
+    toc: [...c.topics.map(t => ({ id: t.id, label: t.title })), { id: 'laboratorium', label: 'Laboratorium' }, { id: 'quiz', label: 'Sprawdź się' }],
+  })),
+  { id: 'kurs-egzamin', title: 'Egzamin próbny', group: 'Kurs egzaminacyjny',
+    description: 'Każdy losowany arkusz zawiera 12 zadań z generowanymi danymi oraz 3 pytania z banku kursu. Ćwicz na różnych obwodach, kierunkach pomiaru i obciążeniach. Po sprawdzeniu otrzymasz wynik, rozwiązania i odsyłacze do lekcji.',
+    toc: [{ id: 'arkusz-probny', label: 'Arkusz próbny' }],
   },
   {
     id: 'edytor-schematow',
@@ -258,6 +272,13 @@ export const DOCS_MATH_SANDBOX_PRESETS: SandboxPreset[] = [
 ];
 
 export const DOCS_SEARCH_ITEMS: DocsSearchItem[] = [
+  ...DOCS_PAGES.filter(p => p.group === 'Kurs egzaminacyjny').map(p => ({
+    id: p.id, pageId: p.id, title: p.title, category: p.group, snippet: p.description, keywords: 'kurs egzamin nauka',
+  })),
+  ...chapters.flatMap(c => c.topics.map(t => ({
+    id: c.id + '-' + t.id, pageId: c.id, sectionId: t.id, title: t.title,
+    category: 'Lekcja', snippet: t.text[0], keywords: t.text.join(' '),
+  }))),
   // Pages
   {
     id: 'page-wprowadzenie',

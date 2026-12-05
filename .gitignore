@@ -1,4 +1,5 @@
 node_modules/
 dist/
+dist-mcp/
 .DS_Store
 *.local

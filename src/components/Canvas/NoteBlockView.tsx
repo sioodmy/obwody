@@ -1,5 +1,5 @@
 import React, { useRef, useEffect } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Trash2, Pencil } from 'lucide-react';
 import type { NoteBlock } from '../../types/canvas';
 
 import { KatexMath } from '../common/KatexMath';
@@ -63,29 +63,50 @@ export const NoteBlockView: React.FC<NoteBlockViewProps> = React.memo(
           <div
             style={{
               position: 'absolute',
-              top: -24,
+              top: -26,
               right: 0,
+              display: 'flex',
+              gap: 2,
               background: 'var(--bg-surface-solid)',
               border: '1px solid var(--border)',
               borderRadius: 4,
-              padding: '1px 2px',
+              padding: '2px 3px',
+              boxShadow: 'var(--shadow-float)',
             }}
             onPointerDown={(e) => e.stopPropagation()}
           >
             <button
               type="button"
-              title="Usuń"
+              title="Edytuj tekst (dwuklik)"
               onClick={(e) => {
                 e.stopPropagation();
-                onDelete();
+                onStartEdit();
               }}
               style={{
-                width: 20,
+                width: 22,
                 height: 20,
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 color: 'var(--ink-muted)',
+              }}
+            >
+              <Pencil size={11.5} />
+            </button>
+            <button
+              type="button"
+              title="Usuń notatkę"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDelete();
+              }}
+              style={{
+                width: 22,
+                height: 20,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: 'var(--danger)',
               }}
             >
               <Trash2 size={12} />

@@ -5,7 +5,8 @@ import {
 } from '../../types/circuit';
 import type { BranchResult } from '../../types/analysis';
 import { cAbs, cArgDeg, cIsReal, fmtNumPlain, fmtDeg } from '../../engine/complex';
-import { formatSourceFormula } from '../../engine/circuit/probe';
+import { formatEngValue, formatSourceFormula } from '../../engine/circuit/probe';
+import { evalSimpleExprToReal } from '../../engine/math/evaluator';
 
 interface CircuitSymbolProps {
   comp: CircuitComponent;
@@ -13,6 +14,14 @@ interface CircuitSymbolProps {
   hovered: boolean;
   highlightedMesh?: boolean;
   showAnnotations: boolean;
+  /** Always show component values & meter readings independently of live current/node annotations */
+  showValues?: boolean;
+  /** True when user is in Wire tool or drawing a wire -> makes all pins clearly visible */
+  wiringMode?: boolean;
+  /** Set of "compId:pinIdx" for unconnected pins to hint visually */
+  openPinKeys?: Set<string>;
+  /** Evaluated worksheet variables for displaying resolved values like R1 -> 2 Ω */
+  mathRealEnv?: Record<string, number>;
   branchResult?: BranchResult;
   simMode: 'dc' | 'ac' | 'multi_freq';
   hasDot?: 0 | 1 | null;
@@ -22,6 +31,8 @@ interface CircuitSymbolProps {
   onMouseEnter?: () => void;
   onMouseLeave?: () => void;
   onToggleSwitch?: (e: React.MouseEvent) => void;
+  onDoubleClickEdit?: (e: React.MouseEvent) => void;
+  onContextMenu?: (e: React.MouseEvent) => void;
   ghost?: boolean;
 }
 
@@ -45,6 +56,10 @@ export const CircuitSymbol: React.FC<CircuitSymbolProps> = React.memo(
     hovered,
     highlightedMesh,
     showAnnotations,
+    showValues,
+    wiringMode = false,
+    openPinKeys,
+    mathRealEnv,
     branchResult,
     simMode,
     hasDot,
@@ -54,6 +69,8 @@ export const CircuitSymbol: React.FC<CircuitSymbolProps> = React.memo(
     onMouseEnter,
     onMouseLeave,
     onToggleSwitch,
+    onDoubleClickEdit,
+    onContextMenu,
     ghost = false,
   }) => {
     const stroke = selected
@@ -65,13 +82,33 @@ export const CircuitSymbol: React.FC<CircuitSymbolProps> = React.memo(
     const pins = getComponentLocalPins(comp.kind);
 
     const isVertical = comp.rotation === 90 || comp.rotation === 270;
+    const shouldShowValue = !ghost && (showValues ?? showAnnotations);
 
-    const valueSub = !showAnnotations
+    const formatPassiveSub = (unit: 'Ω' | 'H' | 'F'): string => {
+      const expr = comp.valueExpr.trim();
+      if (!expr) return '';
+      // If valueExpr references a worksheet variable (e.g. "R1", "C", "2*R"), show resolved SI value clearly
+      const hasVar = /[A-Za-z_]/.test(expr) && !/^[+-]?\d+(?:[.,]\d+)?\s*[pnuµμmkMG]?$/.test(expr);
+      if (hasVar && mathRealEnv) {
+        const num = evalSimpleExprToReal(expr, mathRealEnv);
+        if (num !== null) {
+          const eng = formatEngValue(num, unit);
+          if (expr === comp.label) return eng;
+          return `${expr.replace(/\*/g, '')} (${eng})`;
+        }
+      }
+      if (unit === 'Ω') {
+        return `${expr}${/\bR\b/.test(expr) || /[Ω]|ohm/i.test(expr) ? '' : ' Ω'}`;
+      }
+      return `${expr}${new RegExp(`${unit}$`).test(expr) ? '' : ` ${unit}`}`;
+    };
+
+    const valueSub = !shouldShowValue
       ? ''
       : (() => {
-          if (comp.kind === 'resistor') return comp.valueExpr ? `${comp.valueExpr}${/\bR\b/.test(comp.valueExpr) ? '' : ' Ω'}` : '';
-          if (comp.kind === 'inductor') return comp.valueExpr ? `${comp.valueExpr} H` : '';
-          if (comp.kind === 'capacitor') return comp.valueExpr ? `${comp.valueExpr} F` : '';
+          if (comp.kind === 'resistor') return formatPassiveSub('Ω');
+          if (comp.kind === 'inductor') return formatPassiveSub('H');
+          if (comp.kind === 'capacitor') return formatPassiveSub('F');
           if (comp.kind === 'voltage_source' || comp.kind === 'current_source') return formatSourceFormula(comp);
           if (['vcvs', 'vccs', 'ccvs', 'cccs'].includes(comp.kind)) {
             const sym = comp.kind === 'vcvs' || comp.kind === 'vccs' ? 'u' : 'i';
@@ -394,11 +431,18 @@ export const CircuitSymbol: React.FC<CircuitSymbolProps> = React.memo(
       <g
         transform={`translate(${comp.x}, ${comp.y})`}
         opacity={ghost ? 0.55 : 1}
-        style={{ cursor: ghost ? 'none' : 'move' }}
+        style={{ cursor: ghost ? 'none' : wiringMode ? 'crosshair' : 'move' }}
         onPointerDown={onPointerDown}
         onMouseEnter={onMouseEnter}
         onMouseLeave={onMouseLeave}
-        onDoubleClick={comp.kind === 'switch_spst' || comp.kind === 'switch_spdt' ? onToggleSwitch : undefined}
+        onContextMenu={onContextMenu}
+        onDoubleClick={(e) => {
+          if (comp.kind === 'switch_spst' || comp.kind === 'switch_spdt') {
+            onToggleSwitch?.(e);
+          } else {
+            onDoubleClickEdit?.(e);
+          }
+        }}
       >
         {/* Invisible hit box for easy selection */}
         {!ghost && (
@@ -461,29 +505,34 @@ export const CircuitSymbol: React.FC<CircuitSymbolProps> = React.memo(
             </g>
           )}
 
-          {/* Interactive pin targets (visible on hover or when wiring) */}
+          {/* Interactive pin targets (visible on hover, selection, wiring mode, or when floating/unconnected) */}
           {!ghost &&
-            pins.map((p) => (
-              <g
-                key={p.index}
-                transform={`translate(${p.dx}, ${p.dy})`}
-                style={{ cursor: 'crosshair' }}
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  onPinPointerDown?.(p.index, e);
-                }}
-              >
-                <circle r={7} fill="transparent" />
-                {(hovered || selected) && (
-                  <circle
-                    r={3.2}
-                    fill="var(--bg-canvas)"
-                    stroke="var(--accent)"
-                    strokeWidth={1.5}
-                  />
-                )}
-              </g>
-            ))}
+            pins.map((p) => {
+              const isOpen = openPinKeys?.has(`${comp.id}:${p.index}`) ?? false;
+              const showPinDot = hovered || selected || wiringMode || isOpen;
+              const pinStroke = wiringMode || hovered || selected ? 'var(--accent)' : 'var(--amber)';
+              return (
+                <g
+                  key={p.index}
+                  transform={`translate(${p.dx}, ${p.dy})`}
+                  style={{ cursor: 'crosshair' }}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    onPinPointerDown?.(p.index, e);
+                  }}
+                >
+                  <circle r={8} fill="transparent" />
+                  {showPinDot && (
+                    <circle
+                      r={wiringMode ? 3.8 : 3.2}
+                      fill="var(--bg-canvas)"
+                      stroke={pinStroke}
+                      strokeWidth={wiringMode ? 1.8 : 1.5}
+                    />
+                  )}
+                </g>
+              );
+            })}
         </g>
 
         {/* Upright Component Label + Value */}
@@ -506,8 +555,13 @@ export const CircuitSymbol: React.FC<CircuitSymbolProps> = React.memo(
                 y={labelDy + 13}
                 textAnchor={labelAnchor}
                 fontSize="10.5"
+                fontWeight={comp.kind === 'voltmeter' || comp.kind === 'ammeter' ? '600' : '400'}
                 fontFamily="var(--font-mono)"
-                fill="var(--ink-muted)"
+                fill={
+                  comp.kind === 'voltmeter' || comp.kind === 'ammeter'
+                    ? 'var(--accent)'
+                    : 'var(--ink-muted)'
+                }
               >
                 {valueSub.length > 26 ? `${valueSub.slice(0, 25)}…` : valueSub}
               </text>

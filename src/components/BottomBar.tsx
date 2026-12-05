@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Minus, Plus, Grid3x3, Play, Pause, RotateCcw, Waves, Palette } from 'lucide-react';
+import { Minus, Plus, Grid3x3, Play, Pause, RotateCcw, Waves, Palette, Maximize2 } from 'lucide-react';
 import type { WorkspaceStore } from '../store/useWorkspaceStore';
 import type { AnalysisTab } from '../types/canvas';
 
@@ -7,11 +7,27 @@ interface BottomBarProps {
   store: WorkspaceStore;
 }
 
-const TABS: Array<{ id: AnalysisTab; label: string }> = [
-  { id: 'sim', label: 'Symulacja' },
-  { id: 'twoport', label: 'Dwójnik A–B' },
-  { id: 'methods', label: 'MNW / MPO' },
-  { id: 'laplace', label: 'Laplace t ≥ 0' },
+const TABS: Array<{ id: AnalysisTab; label: string; tip: string }> = [
+  {
+    id: 'sim',
+    label: 'Symulacja',
+    tip: 'Napięcia, prądy, potencjały węzłów i bilans mocy w całym obwodzie',
+  },
+  {
+    id: 'twoport',
+    label: 'Dwójnik A–B',
+    tip: 'Rezystancja/impedancja zastępcza, Thevenin, Norton i maksymalna moc (wymaga zacisków A i B)',
+  },
+  {
+    id: 'methods',
+    label: 'MNW / MPO',
+    tip: 'Gotowe równania metody napięć węzłowych, prądów oczkowych i superpozycji',
+  },
+  {
+    id: 'laplace',
+    label: 'Laplace t ≥ 0',
+    tip: 'Stany nieustalone po przełączeniu klucza w t = 0 (transformata, ułamki proste, odpowiedź w czasie)',
+  },
 ];
 
 const SPEEDS = [0.25, 0.5, 1, 2];
@@ -75,9 +91,9 @@ export const BottomBar: React.FC<BottomBarProps> = ({ store }) => {
 
   return (
     <>
-      {/* BOTTOM LEFT: Zoom & Grid */}
+      {/* BOTTOM LEFT: Zoom, Fit to Content & Grid */}
       <div
-        className="chrome-bar"
+        className="chrome-bar bottom-zoom-bar"
         style={{
           position: 'fixed',
           left: 12,
@@ -94,7 +110,7 @@ export const BottomBar: React.FC<BottomBarProps> = ({ store }) => {
           type="button"
           className="tool-btn"
           style={{ width: 26, height: 26 }}
-          title="Pomniejsz"
+          title="Pomniejsz widok"
           onClick={() => stepZoom(-1)}
         >
           <Minus size={13} />
@@ -103,8 +119,8 @@ export const BottomBar: React.FC<BottomBarProps> = ({ store }) => {
           type="button"
           className="text-btn"
           style={{ height: 26, padding: '0 6px', fontFamily: 'var(--font-mono)', fontSize: 11.5 }}
-          title="Resetuj widok (100%)"
-          onClick={() => store.setViewport({ x: 40, y: 30, zoom: 1 })}
+          title="Kliknij, aby wyśrodkować i dopasować wszystko na ekranie"
+          onClick={store.fitToContent}
         >
           {zoomPct}%
         </button>
@@ -112,7 +128,7 @@ export const BottomBar: React.FC<BottomBarProps> = ({ store }) => {
           type="button"
           className="tool-btn"
           style={{ width: 26, height: 26 }}
-          title="Powiększ"
+          title="Powiększ widok"
           onClick={() => stepZoom(1)}
         >
           <Plus size={13} />
@@ -120,19 +136,28 @@ export const BottomBar: React.FC<BottomBarProps> = ({ store }) => {
         <div className="chrome-divider" />
         <button
           type="button"
+          className="tool-btn"
+          style={{ width: 26, height: 26 }}
+          title="Dopasuj widok do całego schematu i obliczeń (gdy zgubisz się na planszy)"
+          onClick={store.fitToContent}
+        >
+          <Maximize2 size={12.5} />
+        </button>
+        <button
+          type="button"
           className={`tool-btn ${store.showGrid ? 'active' : ''}`}
           style={{ width: 26, height: 26 }}
-          title="Siatka"
+          title="Pokaż / ukryj siatkę kropek"
           onClick={() => store.setShowGrid((v) => !v)}
         >
           <Grid3x3 size={13} />
         </button>
       </div>
 
-      {/* BOTTOM CENTER: Minimal Simulation Playback Transport (only when circuit exists) */}
+      {/* BOTTOM CENTER: Simulation Playback Transport (only when circuit exists) */}
       {hasCircuit && (
         <div
-          className="chrome-bar"
+          className="chrome-bar bottom-transport-bar"
           style={{
             position: 'fixed',
             left: '50%',
@@ -150,7 +175,7 @@ export const BottomBar: React.FC<BottomBarProps> = ({ store }) => {
             type="button"
             className={`tool-btn ${playing ? 'active' : ''}`}
             style={{ width: 26, height: 26 }}
-            title={playing ? 'Pauza animacji przepływu prądu' : 'Uruchom animację przepływu prądu'}
+            title={playing ? 'Zatrzymaj animację czasu i przepływu prądu' : 'Uruchom animację przepływu prądu'}
             onClick={() => simClock.toggle()}
           >
             {playing ? <Pause size={13} /> : <Play size={13} />}
@@ -159,7 +184,7 @@ export const BottomBar: React.FC<BottomBarProps> = ({ store }) => {
             type="button"
             className="tool-btn"
             style={{ width: 26, height: 26 }}
-            title={laplaceAnimActive ? 'Odtwórz przełączenie od t < 0' : 'Wyzeruj czas t = 0'}
+            title={laplaceAnimActive ? 'Odtwórz przełączenie klucza jeszcze raz od t < 0' : 'Wyzeruj zegar symulacji (t = 0)'}
             onClick={() => simClock.reset()}
           >
             <RotateCcw size={12.5} />
@@ -168,7 +193,7 @@ export const BottomBar: React.FC<BottomBarProps> = ({ store }) => {
             type="button"
             className="text-btn"
             style={{ height: 24, padding: '0 6px', fontFamily: 'var(--font-mono)', fontSize: 11 }}
-            title="Prędkość animacji (kliknij aby zmienić)"
+            title="Prędkość animacji (kliknij, aby zwolnić lub przyspieszyć)"
             onClick={cycleSpeed}
           >
             {speed}×
@@ -192,7 +217,7 @@ export const BottomBar: React.FC<BottomBarProps> = ({ store }) => {
             type="button"
             className={`text-btn ${store.showCurrentFlow ? 'active' : ''}`}
             style={{ height: 24, padding: '0 7px', fontSize: 11 }}
-            title="Animacja przepływu prądu (cząsteczki w przewodach)"
+            title="Płynące kropki w przewodach pokazują kierunek i wielkość prądu"
             onClick={() => store.setShowCurrentFlow((v) => !v)}
           >
             <Waves size={12} />
@@ -202,7 +227,7 @@ export const BottomBar: React.FC<BottomBarProps> = ({ store }) => {
             type="button"
             className={`text-btn ${store.showVoltageColor ? 'active' : ''}`}
             style={{ height: 24, padding: '0 7px', fontSize: 11 }}
-            title="Kolorowanie potencjałów na przewodach (+V czerwony, 0V czarny, −V niebieski)"
+            title="Kolorowanie potencjałów na przewodach: czerwony = +V, czarny = 0 V, niebieski = −V"
             onClick={() => store.setShowVoltageColor((v) => !v)}
           >
             <Palette size={12} />
@@ -211,9 +236,9 @@ export const BottomBar: React.FC<BottomBarProps> = ({ store }) => {
         </div>
       )}
 
-      {/* BOTTOM RIGHT: Clean Typography Analysis Mode Tabs (zero pills, zero badges) */}
+      {/* BOTTOM RIGHT: Analysis Mode Tabs */}
       <div
-        className="chrome-bar"
+        className="chrome-bar bottom-tabs-bar"
         style={{
           position: 'fixed',
           right: 12,
@@ -227,10 +252,12 @@ export const BottomBar: React.FC<BottomBarProps> = ({ store }) => {
       >
         {TABS.map((t) => {
           const isActive = store.inspectorOpen && store.analysisTab === t.id;
+          const showDot = t.id === 'sim' && store.diagnostics.hasActionableIssue;
           return (
             <button
               key={t.id}
               type="button"
+              title={t.tip}
               className={`mode-tab ${isActive ? 'active' : ''}`}
               onClick={() => {
                 if (store.inspectorOpen && store.analysisTab === t.id) {
@@ -241,7 +268,16 @@ export const BottomBar: React.FC<BottomBarProps> = ({ store }) => {
                 }
               }}
             >
-              {t.label}
+              <span>{t.label}</span>
+              {showDot && (
+                <span
+                  className="drawer-tab-dot"
+                  style={{
+                    marginLeft: 4,
+                    background: store.diagnostics.isBroken ? 'var(--danger)' : 'var(--amber)',
+                  }}
+                />
+              )}
             </button>
           );
         })}

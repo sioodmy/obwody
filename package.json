@@ -8,7 +8,11 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "mcp:build": "vite build --config mcp/vite.config.ts",
+    "mcp:start": "node dist-mcp/server.mjs",
+    "mcp": "npm run mcp:build && node dist-mcp/server.mjs",
+    "circuit": "node dist-mcp/cli.mjs"
   },
   "dependencies": {
     "katex": "^0.16.21",

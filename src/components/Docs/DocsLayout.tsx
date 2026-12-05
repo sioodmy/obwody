@@ -13,6 +13,9 @@ import '../../styles/docs.css';
 import { DOCS_PAGES, DOCS_SIDEBAR_GROUPS } from './docsConfig';
 import { buildDocsHash, type DocsPageId } from './docsRoute';
 import { DocsSearchModal } from './DocsSearchModal';
+import { CoursePage, ExamPage } from './course/CoursePage';
+import { ConceptMap } from './course/ConceptMap';
+import { chapters } from './course/lessons';
 import { Kbd } from './DocsPrimitives';
 import { WprowadzeniePage, SzybkiStartPage } from './pages/StartPages';
 import { EdytorSchematowPage, SymulacjaISondaPage } from './pages/EditorPages';
@@ -177,7 +180,13 @@ export const DocsLayout: React.FC<DocsLayoutProps> = ({
   };
 
   const renderPageContent = () => {
+    const chapter = chapters.find(c => c.id === currentPage.id);
+    if (chapter) return <CoursePage key={chapter.id} chapter={chapter} onSelectSection={handleSelectSection} />;
     switch (currentPage.id) {
+      case 'mapa-pojec':
+        return <ConceptMap onSelectSection={handleSelectSection} />;
+      case 'kurs-egzamin':
+        return <ExamPage onSelectSection={handleSelectSection} />;
       case 'wprowadzenie':
         return <WprowadzeniePage {...pageProps} />;
       case 'szybki-start':

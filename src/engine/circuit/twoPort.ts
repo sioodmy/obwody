@@ -16,7 +16,7 @@ import {
 } from '../complex';
 import { evalSimpleExprToReal } from '../math/evaluator';
 import type { RealEnv } from '../math/laplace';
-import { buildNetlist, isSpstClosed, getSpdtActivePin } from './netlist';
+import { buildNetlist, isSpstClosed, getSpdtActivePin, type Netlist } from './netlist';
 import { solveCircuitAtOmega, evaluateSourceSpec } from './mna';
 import {
   type IntPoly,
@@ -36,9 +36,10 @@ import type { TwoPortResult } from '../../types/analysis';
 export function findPortTerminals(
   circuit: CircuitData,
   explicitNodeA?: number,
-  explicitNodeB?: number
+  explicitNodeB?: number,
+  netlistOverride?: Netlist
 ): { ok: boolean; nodeA: number; nodeB: number; labelA: string; labelB: string; error?: string } {
-  const netlist = buildNetlist(circuit, 'dc_ac');
+  const netlist = netlistOverride ?? buildNetlist(circuit, 'dc_ac');
   if (explicitNodeA !== undefined && explicitNodeB !== undefined && explicitNodeA !== explicitNodeB) {
     const nA = netlist.nodes.find((n) => n.id === explicitNodeA);
     const nB = netlist.nodes.find((n) => n.id === explicitNodeB);
@@ -95,9 +96,10 @@ export function analyzeTwoPort(
   circuit: CircuitData,
   env: RealEnv = {},
   explicitNodeA?: number,
-  explicitNodeB?: number
+  explicitNodeB?: number,
+  netlistOverride?: Netlist
 ): TwoPortResult {
-  const ports = findPortTerminals(circuit, explicitNodeA, explicitNodeB);
+  const ports = findPortTerminals(circuit, explicitNodeA, explicitNodeB, netlistOverride);
   if (!ports.ok) {
     return {
       ok: false,
@@ -115,7 +117,7 @@ export function analyzeTwoPort(
     };
   }
 
-  const netlist = buildNetlist(circuit, 'dc_ac');
+  const netlist = netlistOverride ?? buildNetlist(circuit, 'dc_ac');
   const defaultOmega = evalSimpleExprToReal(circuit.defaultOmegaExpr, env) ?? 1;
 
   // Determine analysis omega from active sources (or defaultOmega if reactive elements exist)
@@ -230,7 +232,7 @@ export function analyzeTwoPort(
   let symbolicZjwLatex: string | undefined;
   let symbolicYjwLatex: string | undefined;
   if (hasReactive && !hasIndependentSources) {
-    const sRes = computeSymbolicTwoPortZs(circuit, ports.nodeA, ports.nodeB, solveEnv);
+    const sRes = computeSymbolicTwoPortZs(circuit, ports.nodeA, ports.nodeB, solveEnv, netlist);
     if (sRes) {
       symbolicZsLatex = sRes.zsLatex;
       symbolicZjwLatex = sRes.zjwLatex;
@@ -240,7 +242,7 @@ export function analyzeTwoPort(
 
   // Step-by-step series/parallel reduction for passive resistive networks
   const reductionSteps = !hasIndependentSources && !hasReactive
-    ? computeSeriesParallelReductionSteps(circuit, ports.nodeA, ports.nodeB, solveEnv, usesSymbolicR)
+    ? computeSeriesParallelReductionSteps(circuit, ports.nodeA, ports.nodeB, solveEnv, usesSymbolicR, netlist)
     : [];
 
   // Maximum Active Power Transfer (Dopasowanie na maksymalną moc czynną)
@@ -322,9 +324,9 @@ function computeSymbolicTwoPortZs(
   circuit: CircuitData,
   nodeA: number,
   nodeB: number,
-  env: RealEnv
+  env: RealEnv,
+  netlist: Netlist
 ): { zsLatex: string; zjwLatex: string; yjwLatex: string } | null {
-  const netlist = buildNetlist(circuit, 'dc_ac');
   const numNodes = netlist.nodes.length;
   if (numNodes <= 1 || numNodes > 14) return null;
 
@@ -462,10 +464,9 @@ function computeSeriesParallelReductionSteps(
   nodeA: number,
   nodeB: number,
   env: RealEnv,
-  symbolicR: boolean
+  symbolicR: boolean,
+  netlist: Netlist
 ): string[] {
-  const netlist = buildNetlist(circuit, 'dc_ac');
-
   // Collapse closed switches/ammeters first via union-find on nodes
   const parent = new Map<number, number>();
   const find = (x: number): number => {

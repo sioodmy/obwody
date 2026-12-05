@@ -30,6 +30,8 @@ import { simulateCircuitSteadyState } from '../engine/circuit/mna';
 import { analyzeTwoPort } from '../engine/circuit/twoPort';
 import { analyzeCircuitMethods } from '../engine/circuit/methods';
 import { solveCircuitLaplace } from '../engine/circuit/laplaceCircuit';
+import { diagnoseCircuit, type DiagnosticAction } from '../engine/circuit/diagnostics';
+import { findWireInsertion, splitWireForInsertion, findParallelVoltmeter } from '../engine/circuit/insertion';
 import { DIM_NONE, DIM_OHM, DIM_V, DIM_A, DIM_WATT } from '../engine/units';
 import { c } from '../engine/complex';
 
@@ -118,6 +120,7 @@ export function useWorkspaceStore() {
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [analysisTab, setAnalysisTab] = useState<AnalysisTab>('sim');
   const [highlightedMeshId, setHighlightedMeshId] = useState<string | null>(null);
+  const [focusValueTick, setFocusValueTick] = useState(0);
   const simClock = useMemo(() => new SimClock(), []);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
@@ -312,6 +315,12 @@ export function useWorkspaceStore() {
     return evaluateWorksheet(doc.mathBlocks, bindings);
   }, [doc.mathBlocks, doc.circuit.components, mathRealEnv, simResult, twoPortResult]);
 
+  // Pass 7: Student-friendly Circuit Doctor diagnostics (floating pins, missing GND, undefined vars, shorts)
+  const diagnostics = useMemo(
+    () => diagnoseCircuit(doc.circuit, simResult, twoPortResult, mathRealEnv),
+    [doc.circuit, simResult, twoPortResult, mathRealEnv]
+  );
+
   /* ==========================================================================
    * Mutations
    * ======================================================================== */
@@ -327,14 +336,15 @@ export function useWorkspaceStore() {
   );
 
   const addComponent = useCallback(
-    (kind: ComponentKind, x: number, y: number, rotation?: 0 | 90 | 180 | 270) => {
+    (kind: ComponentKind, x: number, y: number, rotation?: 0 | 90 | 180 | 270, wireId?: string) => {
       const gx = snapGrid(x);
       const gy = snapGrid(y);
       const rot = rotation ?? (kind === 'voltage_source' || kind === 'current_source' ? 270 : placementRotation);
-      let newId = '';
+      const newId = uid('c');
       commitDoc((prev) => {
+        const insertion = wireId ? findWireInsertion(prev.circuit, kind, { x: gx, y: gy }, rot, 1, wireId) : null;
+        if (wireId && (!insertion || insertion.blockedReason)) return prev;
         const label = nextComponentLabel(kind, prev.circuit.components);
-        newId = uid('c');
         const defaultVals: Partial<Record<ComponentKind, string>> = {
           resistor: '100',
           inductor: '1',
@@ -348,9 +358,9 @@ export function useWorkspaceStore() {
           id: newId,
           kind,
           label,
-          x: gx,
-          y: gy,
-          rotation: kind === 'ground' ? 0 : rot,
+          x: insertion?.x ?? gx,
+          y: insertion?.y ?? gy,
+          rotation: kind === 'ground' ? 0 : insertion?.rotation ?? rot,
           valueExpr: defaultVals[kind] ?? '',
           source:
             kind === 'voltage_source'
@@ -368,6 +378,7 @@ export function useWorkspaceStore() {
           circuit: {
             ...prev.circuit,
             components: [...prev.circuit.components, comp],
+            wires: insertion ? splitWireForInsertion(prev.circuit.wires, insertion, newId) : prev.circuit.wires,
           },
         };
       });
@@ -391,6 +402,28 @@ export function useWorkspaceStore() {
     },
     [commitDoc, updateDocTransient]
   );
+
+  const addVoltmeterAcross = useCallback((componentId: string) => {
+    const id = uid('c');
+    commitDoc(prev => {
+      const placement = findParallelVoltmeter(prev.circuit, componentId);
+      if (!placement) return prev;
+      const meter: CircuitComponent = {
+        id, kind: 'voltmeter', label: nextComponentLabel('voltmeter', prev.circuit.components),
+        x: placement.x, y: placement.y, rotation: placement.rotation, valueExpr: '',
+      };
+      return {
+        ...prev,
+        circuit: {
+          ...prev.circuit,
+          components: [...prev.circuit.components, meter],
+          wires: [...prev.circuit.wires, ...placement.wires.map(points => ({ id: uid('w'), points }))],
+        },
+      };
+    });
+    setSelection({ type: 'component', id });
+    setInspectorOpen(true);
+  }, [commitDoc]);
 
   /** Drag component AND rubber-band any wire endpoints connected to its pins so wiring stays intact! */
   const moveComponentWithWires = useCallback(
@@ -660,7 +693,7 @@ export function useWorkspaceStore() {
   }, []);
 
   const rotateSelectedOrPlacement = useCallback(() => {
-    if (selection?.type === 'component') {
+    if (tool === 'select' && selection?.type === 'component') {
       const comp = doc.circuit.components.find((x) => x.id === selection.id);
       if (comp && comp.kind !== 'ground') {
         const nextRot = ((comp.rotation + 90) % 360) as 0 | 90 | 180 | 270;
@@ -669,7 +702,7 @@ export function useWorkspaceStore() {
     } else {
       setPlacementRotation((r) => ((r + 90) % 360) as 0 | 90 | 180 | 270);
     }
-  }, [selection, doc.circuit.components, updateComponent]);
+  }, [tool, selection, doc.circuit.components, updateComponent]);
 
   const flipSelectedComponent = useCallback(() => {
     if (selection?.type === 'component') {
@@ -680,6 +713,328 @@ export function useWorkspaceStore() {
       }
     }
   }, [selection, doc.circuit.components, updateComponent]);
+
+  const requestFocusValue = useCallback(() => {
+    setInspectorOpen(true);
+    setFocusValueTick((t) => t + 1);
+  }, []);
+
+  const duplicateSelection = useCallback(() => {
+    if (!selection) return;
+    if (selection.type === 'component') {
+      const comp = doc.circuit.components.find((x) => x.id === selection.id);
+      if (!comp) return;
+      const newId = uid('c');
+      commitDoc((prev) => {
+        const label = nextComponentLabel(comp.kind, prev.circuit.components);
+        const clone: CircuitComponent = {
+          ...structuredClone(comp),
+          id: newId,
+          label,
+          x: snapGrid(comp.x + 40),
+          y: snapGrid(comp.y + 40),
+        };
+        return {
+          ...prev,
+          circuit: { ...prev.circuit, components: [...prev.circuit.components, clone] },
+        };
+      });
+      setSelection({ type: 'component', id: newId });
+      setInspectorOpen(true);
+    } else if (selection.type === 'math') {
+      const mb = doc.mathBlocks.find((b) => b.id === selection.id);
+      if (!mb) return;
+      const newId = uid('math');
+      commitDoc((prev) => ({
+        ...prev,
+        mathBlocks: [...prev.mathBlocks, { ...structuredClone(mb), id: newId, x: mb.x + 16, y: mb.y + 46 }],
+      }));
+      setSelection({ type: 'math', id: newId });
+    } else if (selection.type === 'plot') {
+      const pb = doc.plotBlocks.find((p) => p.id === selection.id);
+      if (!pb) return;
+      const newId = uid('plot');
+      commitDoc((prev) => ({
+        ...prev,
+        plotBlocks: [...prev.plotBlocks, { ...structuredClone(pb), id: newId, x: pb.x + 30, y: pb.y + 30 }],
+      }));
+      setSelection({ type: 'plot', id: newId });
+    } else if (selection.type === 'note') {
+      const nb = doc.noteBlocks.find((n) => n.id === selection.id);
+      if (!nb) return;
+      const newId = uid('note');
+      commitDoc((prev) => ({
+        ...prev,
+        noteBlocks: [...prev.noteBlocks, { ...structuredClone(nb), id: newId, x: nb.x + 20, y: nb.y + 36 }],
+      }));
+      setSelection({ type: 'note', id: newId });
+    }
+  }, [selection, doc, commitDoc]);
+
+  const fitToContent = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+
+    const expand = (x1: number, y1: number, x2: number, y2: number) => {
+      if (x1 < minX) minX = x1;
+      if (y1 < minY) minY = y1;
+      if (x2 > maxX) maxX = x2;
+      if (y2 > maxY) maxY = y2;
+    };
+
+    for (const cItem of doc.circuit.components) {
+      expand(cItem.x - 50, cItem.y - 45, cItem.x + 50, cItem.y + 45);
+    }
+    for (const wItem of doc.circuit.wires) {
+      for (const pt of wItem.points) expand(pt.x - 20, pt.y - 20, pt.x + 20, pt.y + 20);
+    }
+    for (const mItem of doc.mathBlocks) {
+      expand(mItem.x, mItem.y, mItem.x + 260, mItem.y + 52);
+    }
+    for (const pItem of doc.plotBlocks) {
+      expand(pItem.x, pItem.y, pItem.x + pItem.width, pItem.y + pItem.height);
+    }
+    for (const nItem of doc.noteBlocks) {
+      const estH = Math.max(80, Math.min(540, nItem.text.split('\n').length * 26 + 40));
+      expand(nItem.x, nItem.y, nItem.x + nItem.width, nItem.y + estH);
+    }
+
+    if (!Number.isFinite(minX)) {
+      setViewport({ x: 40, y: 40, zoom: 1 });
+      return;
+    }
+
+    const availW = Math.max(260, window.innerWidth - (inspectorOpen ? 390 : 32) - 48);
+    const availH = Math.max(220, window.innerHeight - 136);
+    const contentW = Math.max(120, maxX - minX);
+    const contentH = Math.max(120, maxY - minY);
+    const zoom = Math.min(1.25, Math.max(0.35, Math.min(availW / contentW, availH / contentH)));
+    const centerX = (minX + maxX) / 2;
+    const centerY = (minY + maxY) / 2;
+    const screenCenterX = (window.innerWidth - (inspectorOpen ? 372 : 0)) / 2;
+    const screenCenterY = (window.innerHeight + 20) / 2;
+
+    setViewport({
+      zoom: Number(zoom.toFixed(3)),
+      x: Math.round(screenCenterX - centerX * zoom),
+      y: Math.round(screenCenterY - centerY * zoom),
+    });
+  }, [doc, inspectorOpen, setViewport]);
+
+  const addMathProbe = useCallback(
+    (expr: string, openEditor = false) => {
+      const id = uid('math');
+      let targetX = 80;
+      let targetY = 380;
+      if (doc.mathBlocks.length > 0) {
+        const last = doc.mathBlocks[doc.mathBlocks.length - 1];
+        targetX = last.x;
+        targetY = last.y + 54;
+      } else if (doc.circuit.components.length > 0) {
+        const minX = doc.circuit.components.reduce((m, cp) => Math.min(m, cp.x), 80);
+        const maxY = doc.circuit.components.reduce((m, cp) => Math.max(m, cp.y), 240);
+        targetX = Math.max(40, minX - 20);
+        targetY = maxY + 95;
+      }
+      commitDoc((prev) => ({
+        ...prev,
+        mathBlocks: [...prev.mathBlocks, { id, x: Math.round(targetX), y: Math.round(targetY), expr }],
+      }));
+      setSelection({ type: 'math', id });
+      if (openEditor) setEditingMathId(id);
+      return id;
+    },
+    [doc.mathBlocks, doc.circuit.components, commitDoc]
+  );
+
+  const addStarterCircuit = useCallback(
+    (kind: 'dc' | 'ac' | 'twoport' | 'laplace') => {
+      const mkWire = (id: string, pts: Array<[number, number]>): Wire => ({
+        id,
+        points: pts.map(([x, y]) => ({ x, y })),
+      });
+
+      let nextDoc: WorkspaceDocument;
+      if (kind === 'dc') {
+        nextDoc = {
+          id: 'starter-dc',
+          title: 'Prosty obwód DC',
+          viewport: { x: 100, y: 40, zoom: 1 },
+          circuit: {
+            defaultOmegaExpr: '0',
+            laplaceInitMode: 'steady_state',
+            couplings: [],
+            components: [
+              { id: 'e1', kind: 'voltage_source', label: 'E', x: 140, y: 220, rotation: 270, valueExpr: '', source: { ...defaultSourceConfig('dc'), dcExpr: '12' } },
+              { id: 'r1', kind: 'resistor', label: 'R1', x: 220, y: 140, rotation: 0, valueExpr: '100' },
+              { id: 'r2', kind: 'resistor', label: 'R2', x: 320, y: 220, rotation: 90, valueExpr: '200' },
+              { id: 'r3', kind: 'resistor', label: 'R3', x: 420, y: 220, rotation: 90, valueExpr: '200' },
+              { id: 'g1', kind: 'ground', label: 'GND', x: 140, y: 320, rotation: 0, valueExpr: '' },
+            ],
+            wires: [
+              mkWire('w1', [[140, 180], [140, 140], [180, 140]]),
+              mkWire('w2', [[260, 140], [320, 140], [420, 140], [420, 180]]),
+              mkWire('w3', [[320, 140], [320, 180]]),
+              mkWire('w4', [[140, 260], [140, 300], [320, 300], [420, 300], [420, 260]]),
+              mkWire('w5', [[320, 260], [320, 300]]),
+            ],
+          },
+          mathBlocks: [
+            { id: 'm1', x: 100, y: 380, expr: 'I_R1 = I(R1)' },
+            { id: 'm2', x: 100, y: 430, expr: 'U_R2 = U(R2)' },
+          ],
+          plotBlocks: [],
+          noteBlocks: [],
+        };
+        setAnalysisTab('sim');
+      } else if (kind === 'ac') {
+        nextDoc = {
+          id: 'starter-ac',
+          title: 'Prosty obwód AC (RLC)',
+          viewport: { x: 80, y: 20, zoom: 1 },
+          circuit: {
+            defaultOmegaExpr: '2',
+            laplaceInitMode: 'steady_state',
+            couplings: [],
+            components: [
+              { id: 'e1', kind: 'voltage_source', label: 'e', x: 140, y: 220, rotation: 270, valueExpr: '', source: { ...defaultSourceConfig('ac_sin'), amplitudeExpr: '10*sqrt(2)', omegaExpr: '2', phaseExpr: '0' } },
+              { id: 'r1', kind: 'resistor', label: 'R1', x: 220, y: 140, rotation: 0, valueExpr: '4' },
+              { id: 'l1', kind: 'inductor', label: 'L', x: 320, y: 140, rotation: 0, valueExpr: '2' },
+              { id: 'c1', kind: 'capacitor', label: 'C', x: 420, y: 220, rotation: 90, valueExpr: '0.25' },
+              { id: 'g1', kind: 'ground', label: 'GND', x: 140, y: 320, rotation: 0, valueExpr: '' },
+            ],
+            wires: [
+              mkWire('w1', [[140, 180], [140, 140], [180, 140]]),
+              mkWire('w2', [[260, 140], [280, 140]]),
+              mkWire('w3', [[360, 140], [420, 140], [420, 180]]),
+              mkWire('w4', [[140, 260], [140, 300], [420, 300], [420, 260]]),
+            ],
+          },
+          mathBlocks: [
+            { id: 'm1', x: 100, y: 380, expr: 'U_C = U(C)' },
+            { id: 'm2', x: 100, y: 432, expr: 'I_obw = I(R1)' },
+          ],
+          plotBlocks: [
+            {
+              id: 'p1',
+              x: 500,
+              y: 120,
+              width: 380,
+              height: 220,
+              title: 'Przebiegi u_C(t) i i(t)',
+              kind: 'time',
+              xMin: 0,
+              xMax: 6.28,
+              series: [
+                { id: 's1', expr: 'u(C)', label: 'u_C(t)', color: '#1d4ed8' },
+                { id: 's2', expr: 'i(R1)', label: 'i(t)', color: '#b91c1c' },
+              ],
+            },
+          ],
+          noteBlocks: [],
+        };
+        setAnalysisTab('sim');
+      } else if (kind === 'twoport') {
+        nextDoc = {
+          id: 'starter-twoport',
+          title: 'Dwójnik A–B (R zastępcze)',
+          viewport: { x: 100, y: 40, zoom: 1 },
+          circuit: {
+            defaultOmegaExpr: '0',
+            laplaceInitMode: 'steady_state',
+            couplings: [],
+            components: [
+              { id: 'tA', kind: 'terminal', label: 'A', x: 120, y: 140, rotation: 180, valueExpr: '', terminalRole: 'A' },
+              { id: 'tB', kind: 'terminal', label: 'B', x: 120, y: 300, rotation: 180, valueExpr: '', terminalRole: 'B' },
+              { id: 'r1', kind: 'resistor', label: 'R1', x: 200, y: 140, rotation: 0, valueExpr: '10' },
+              { id: 'r2', kind: 'resistor', label: 'R2', x: 300, y: 220, rotation: 90, valueExpr: '20' },
+              { id: 'r3', kind: 'resistor', label: 'R3', x: 400, y: 220, rotation: 90, valueExpr: '20' },
+            ],
+            wires: [
+              mkWire('w1', [[140, 140], [160, 140]]),
+              mkWire('w2', [[240, 140], [300, 140], [400, 140], [400, 180]]),
+              mkWire('w3', [[300, 140], [300, 180]]),
+              mkWire('w4', [[140, 300], [300, 300], [400, 300], [400, 260]]),
+              mkWire('w5', [[300, 260], [300, 300]]),
+            ],
+          },
+          mathBlocks: [{ id: 'm1', x: 100, y: 370, expr: 'R_AB' }],
+          plotBlocks: [],
+          noteBlocks: [],
+        };
+        setAnalysisTab('twoport');
+        setInspectorOpen(true);
+      } else {
+        nextDoc = {
+          id: 'starter-laplace',
+          title: 'Ładowanie RC (Laplace t ≥ 0)',
+          viewport: { x: 80, y: 20, zoom: 1 },
+          circuit: {
+            defaultOmegaExpr: '0',
+            laplaceInitMode: 'zero',
+            couplings: [],
+            components: [
+              { id: 'e1', kind: 'voltage_source', label: 'E', x: 140, y: 220, rotation: 270, valueExpr: '', source: { ...defaultSourceConfig('dc'), dcExpr: '12' } },
+              { id: 'k1', kind: 'switch_spst', label: 'K', x: 220, y: 140, rotation: 0, valueExpr: '', switchMode: 'close_at_t0' },
+              { id: 'r1', kind: 'resistor', label: 'R', x: 320, y: 140, rotation: 0, valueExpr: '2' },
+              { id: 'c1', kind: 'capacitor', label: 'C', x: 420, y: 220, rotation: 90, valueExpr: '1' },
+              { id: 'g1', kind: 'ground', label: 'GND', x: 140, y: 320, rotation: 0, valueExpr: '' },
+            ],
+            wires: [
+              mkWire('w1', [[140, 180], [140, 140], [180, 140]]),
+              mkWire('w2', [[260, 140], [280, 140]]),
+              mkWire('w3', [[360, 140], [420, 140], [420, 180]]),
+              mkWire('w4', [[140, 260], [140, 300], [420, 300], [420, 260]]),
+            ],
+          },
+          mathBlocks: [],
+          plotBlocks: [
+            {
+              id: 'p1',
+              x: 500,
+              y: 120,
+              width: 390,
+              height: 220,
+              title: 'Ładowanie kondensatora u_C(t)',
+              kind: 'time',
+              xMin: 0,
+              xMax: 10,
+              showDecomposition: true,
+              series: [{ id: 's1', expr: 'laplace_U(C)', label: 'u_C(t)', color: '#1d4ed8' }],
+            },
+          ],
+          noteBlocks: [],
+        };
+        setAnalysisTab('laplace');
+        setInspectorOpen(true);
+      }
+
+      loadDocument(nextDoc);
+      setTool('select');
+    },
+    [loadDocument]
+  );
+
+  const executeDiagnosticAction = useCallback(
+    (action: DiagnosticAction) => {
+      if (action.kind === 'select_tool') {
+        setTool(action.tool);
+      } else if (action.kind === 'select_component') {
+        setTool('select');
+        setSelection({ type: 'component', id: action.componentId });
+        setInspectorOpen(true);
+      } else if (action.kind === 'open_tab') {
+        setAnalysisTab(action.tab);
+        setInspectorOpen(true);
+      } else if (action.kind === 'define_var') {
+        addMathProbe(`${action.varName} = ${action.defaultValue}`, false);
+      }
+    },
+    [addMathProbe]
+  );
 
   return {
     doc,
@@ -716,6 +1071,8 @@ export function useWorkspaceStore() {
     setAnalysisTab,
     highlightedMeshId,
     setHighlightedMeshId,
+    focusValueTick,
+    requestFocusValue,
     theme,
     setTheme,
 
@@ -725,9 +1082,12 @@ export function useWorkspaceStore() {
     methodsResult,
     laplaceResult,
     worksheetResult,
+    diagnostics,
 
     setViewport,
+    fitToContent,
     addComponent,
+    addVoltmeterAcross,
     updateComponent,
     moveComponentWithWires,
     addWire,
@@ -736,13 +1096,17 @@ export function useWorkspaceStore() {
     removeCoupling,
     updateCircuitSettings,
     addMathBlock,
+    addMathProbe,
     updateMathBlock,
     addPlotBlock,
     updatePlotBlock,
     addNoteBlock,
     updateNoteBlock,
     deleteSelection,
+    duplicateSelection,
     loadDocument,
+    addStarterCircuit,
+    executeDiagnosticAction,
     rotateSelectedOrPlacement,
     flipSelectedComponent,
   };

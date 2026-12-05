@@ -1,5 +1,28 @@
 import React, { useRef, useState, useCallback, useEffect, useMemo } from 'react';
 import {
+  RotateCw,
+  FlipHorizontal2,
+  Copy,
+  Trash2,
+  ToggleLeft,
+  AlertCircle,
+  AlertTriangle,
+  X,
+  Zap,
+  Waves,
+  GitFork,
+  Activity,
+  Sigma,
+  BookOpen,
+  HelpCircle,
+  Pencil,
+  LineChart,
+  Maximize2,
+  Type,
+  Plus,
+  Gauge,
+} from 'lucide-react';
+import {
   type ComponentKind,
   type WirePoint,
   GRID_SIZE,
@@ -17,33 +40,64 @@ import { buildWireFlowModel } from '../../engine/circuit/wireFlow';
 import { buildNetlist } from '../../engine/circuit/netlist';
 import { solveCircuitAtOmega } from '../../engine/circuit/mna';
 import { computeMultiFreqRms, findCircuitProbeTarget } from '../../engine/circuit/probe';
+import { findWireInsertion, findParallelVoltmeter } from '../../engine/circuit/insertion';
+
+const WELCOME_TIP_KEY = 'obwody_welcome_tip_dismissed_v1';
+
+function isPointOnWireSegment(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number
+): boolean {
+  const minX = Math.min(ax, bx) - 1;
+  const maxX = Math.max(ax, bx) + 1;
+  const minY = Math.min(ay, by) - 1;
+  const maxY = Math.max(ay, by) + 1;
+  if (px < minX || px > maxX || py < minY || py > maxY) return false;
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-6) return Math.hypot(px - ax, py - ay) <= 1;
+  return Math.abs((px - ax) * dy - (py - ay) * dx) / Math.sqrt(lenSq) <= 1.0;
+}
 
 const TOOL_HINTS: Partial<Record<string, string>> = {
-  wire: 'Kliknij punkt startowy (lub pin), potem punkt końcowy · X zmienia załamanie · Esc kończy',
-  resistor: 'Kliknij na planszę, aby wstawić Rezystor · Tab / PPM obraca · Shift pozwala wstawić kilka',
-  inductor: 'Kliknij na planszę, aby wstawić Cewkę · Tab / PPM obraca · Shift pozwala wstawić kilka',
-  capacitor: 'Kliknij na planszę, aby wstawić Kondensator · Tab / PPM obraca · Shift pozwala wstawić kilka',
-  voltage_source: 'Kliknij, aby wstawić Źródło napięciowe E (strzałka od − do +) · Tab obraca',
-  current_source: 'Kliknij, aby wstawić Źródło prądowe J · Tab obraca',
-  vcvs: 'Kliknij, aby wstawić źródło sterowane VCVS · element sterujący wybierzesz w panelu po prawej',
-  vccs: 'Kliknij, aby wstawić źródło sterowane VCCS · element sterujący wybierzesz w panelu po prawej',
-  ccvs: 'Kliknij, aby wstawić źródło sterowane CCVS · element sterujący wybierzesz w panelu po prawej',
-  cccs: 'Kliknij, aby wstawić źródło sterowane CCCS · element sterujący wybierzesz w panelu po prawej',
-  switch_spst: 'Kliknij, aby wstawić Klucz K (dwuklik przełącza otwarty/zamknięty, tryb t=0 w panelu)',
-  switch_spdt: 'Kliknij, aby wstawić Przełącznik 1 → 2',
-  ground: 'Kliknij na przewód lub pin, aby podłączyć Masę GND (0 V)',
-  terminal: 'Kliknij, aby wstawić Zacisk A lub B (do analizy Thevenina / Z_AB / dopasowania mocy)',
-  voltmeter: 'Kliknij, aby wstawić Woltomierz idealny',
-  ammeter: 'Kliknij, aby wstawić Amperomierz idealny',
-  math: 'Kliknij dowolne miejsce na planszy, aby zacząć pisać obliczenia',
+  wire: 'Kliknij niebieską kropkę (pin) lub start, potem cel · X zmienia zakręt · Esc kończy',
+  resistor: 'Kliknij na kratkę, aby postawić Rezystor R · Tab lub PPM obraca · Shift = wstaw kilka',
+  inductor: 'Kliknij na kratkę, aby postawić Cewkę L · Tab lub PPM obraca · Shift = wstaw kilka',
+  capacitor: 'Kliknij na kratkę, aby postawić Kondensator C · Tab lub PPM obraca · Shift = wstaw kilka',
+  voltage_source: 'Kliknij, aby postawić Źródło napięciowe E (strzałka od − do +) · Tab obraca',
+  current_source: 'Kliknij, aby postawić Źródło prądowe J · Tab obraca',
+  vcvs: 'Kliknij, aby postawić źródło VCVS (nap. ster. napięciem) · element sterujący wybierzesz po prawej',
+  vccs: 'Kliknij, aby postawić źródło VCCS (prąd. ster. napięciem) · element sterujący wybierzesz po prawej',
+  ccvs: 'Kliknij, aby postawić źródło CCVS (nap. ster. prądem) · element sterujący wybierzesz po prawej',
+  cccs: 'Kliknij, aby postawić źródło CCCS (prąd. ster. prądem) · element sterujący wybierzesz po prawej',
+  switch_spst: 'Kliknij, aby postawić Klucz K (dwuklik przełącza stan, tryb t=0 ustawisz po prawej)',
+  switch_spdt: 'Kliknij, aby postawić Przełącznik 1 → 2',
+  ground: 'Kliknij na dolny przewód lub pin, aby podłączyć Masę GND (0 V)',
+  terminal: 'Kliknij, aby postawić Zacisk A lub B (do obliczenia R_AB, Thevenina, Nortona i P_max)',
+  voltmeter: 'Woltomierz: zaznacz element → „Zmierz U”, aby podłączyć równolegle · Wstawienie na przewodzie przerywa gałąź',
+  ammeter: 'Kliknij przewód, aby wstawić amperomierz szeregowo · Przewód zostanie rozcięty automatycznie',
+  math: 'Kliknij dowolne miejsce na planszy, aby wpisać wzór lub obliczenia',
   plot: 'Kliknij dowolne miejsce, aby wstawić interaktywny wykres',
-  note: 'Kliknij dowolne miejsce, aby dodać notatkę',
+  note: 'Kliknij dowolne miejsce, aby dodać notatkę tekstową',
 };
 
 interface InfiniteCanvasProps {
   store: WorkspaceStore;
   svgRef: React.RefObject<SVGSVGElement | null>;
+  onOpenPresets?: () => void;
+  onOpenHelp?: () => void;
 }
+
+type ContextMenuState =
+  | { kind: 'component'; id: string; clientX: number; clientY: number }
+  | { kind: 'wire'; id: string; worldX: number; worldY: number; clientX: number; clientY: number }
+  | { kind: 'canvas'; worldX: number; worldY: number; clientX: number; clientY: number }
+  | null;
 
 const COMPONENT_TOOLS = new Set<string>([
   'resistor',
@@ -63,22 +117,109 @@ const COMPONENT_TOOLS = new Set<string>([
   'ammeter',
 ]);
 
-export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({ store, svgRef }) => {
+const WIRE_INSERT_TOOLS: Array<{ kind: ComponentKind; label: string }> = [
+  { kind: 'resistor', label: 'Rezystor' },
+  { kind: 'inductor', label: 'Cewka' },
+  { kind: 'capacitor', label: 'Kondensator' },
+  { kind: 'ammeter', label: 'Amperomierz' },
+  { kind: 'voltmeter', label: 'Woltomierz (szeregowo)' },
+];
+
+export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
+  store,
+  svgRef,
+  onOpenPresets,
+  onOpenHelp,
+}) => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const { doc, tool, selection, simResult, laplaceResult, worksheetResult, methodsResult } = store;
+  const { doc, tool, selection, simResult, laplaceResult, worksheetResult, methodsResult, diagnostics } = store;
   const vp = doc.viewport;
 
   const [mouseWorld, setMouseWorld] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [mouseClient, setMouseClient] = useState<{ x: number; y: number } | null>(null);
   const [pointerOverOverlay, setPointerOverOverlay] = useState(false);
+  const placementRotation = tool === 'ground' ? 0
+    : tool === 'voltage_source' || tool === 'current_source' ? 270 : store.placementRotation;
+  const placementTarget = useMemo(() => COMPONENT_TOOLS.has(tool)
+    ? findWireInsertion(doc.circuit, tool as ComponentKind, mouseWorld, placementRotation, Math.max(10, 8 / vp.zoom))
+    : null, [doc.circuit, tool, mouseWorld, placementRotation, vp.zoom]);
   const [isDragging, setIsDragging] = useState(false);
   const [spaceDown, setSpaceDown] = useState(false);
   const [hoveredCompId, setHoveredCompId] = useState<string | null>(null);
   const [hoveredWireId, setHoveredWireId] = useState<string | null>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState>(null);
+  const contextWireInsertion = useMemo(() => contextMenu?.kind === 'wire'
+    ? findWireInsertion(doc.circuit, 'resistor', { x: contextMenu.worldX, y: contextMenu.worldY },
+      store.placementRotation, Math.max(10, 8 / vp.zoom), contextMenu.id)
+    : null, [contextMenu, doc.circuit, store.placementRotation, vp.zoom]);
+  const suppressContextMenuRef = useRef(false);
+  const [starterDismissed, setStarterDismissed] = useState(false);
+  const [diagDismissedSig, setDiagDismissedSig] = useState<string | null>(null);
+  const [welcomeTipDismissed, setWelcomeTipDismissed] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && localStorage.getItem(WELCOME_TIP_KEY) === '1';
+    } catch {
+      return true;
+    }
+  });
+
+  // Reset empty-canvas starter card when user explicitly creates a new blank document
+  const isDocEmpty =
+    doc.circuit.components.length === 0 &&
+    doc.circuit.wires.length === 0 &&
+    doc.mathBlocks.length === 0 &&
+    doc.plotBlocks.length === 0 &&
+    doc.noteBlocks.length === 0;
+
+  useEffect(() => {
+    if (isDocEmpty) setStarterDismissed(false);
+  }, [doc.id, isDocEmpty]);
 
   // Active wire drawing state
   const [draftWire, setDraftWire] = useState<WirePoint[] | null>(null);
   const [wireBendHorizontalFirst, setWireBendHorizontalFirst] = useState(true);
+
+  const isPointOnAnyWire = useCallback(
+    (gx: number, gy: number): boolean => {
+      for (const wire of doc.circuit.wires) {
+        for (let i = 0; i < wire.points.length - 1; i++) {
+          const a = wire.points[i];
+          const b = wire.points[i + 1];
+          if (isPointOnWireSegment(gx, gy, a.x, a.y, b.x, b.y)) return true;
+        }
+      }
+      return false;
+    },
+    [doc.circuit.wires]
+  );
+
+  // Build quick-insert probe chips for MathBlockView so students can click U(R1)/I(L)/Z_AB instead of guessing syntax
+  const circuitProbeSuggestions = useMemo(() => {
+    const list: Array<{ label: string; insert: string; title: string }> = [];
+    const comps = doc.circuit.components.filter((cp) =>
+      ['resistor', 'inductor', 'capacitor', 'voltage_source', 'current_source'].includes(cp.kind)
+    );
+    for (const cp of comps.slice(0, 3)) {
+      list.push({
+        label: `U(${cp.label})`,
+        insert: `U(${cp.label})`,
+        title: `Napięcie na elemencie ${cp.label}`,
+      });
+      list.push({
+        label: `I(${cp.label})`,
+        insert: `I(${cp.label})`,
+        title: `Prąd płynący przez ${cp.label}`,
+      });
+    }
+    if (store.twoPortResult.ok) {
+      list.push({ label: 'Z_AB', insert: 'Z_AB', title: 'Impedancja / rezystancja zastępcza między zaciskami A i B' });
+      list.push({ label: 'E_g', insert: 'E_g', title: 'Napięcie Thevenina między A i B' });
+      if (store.twoPortResult.matching) {
+        list.push({ label: 'P_max', insert: 'P_max', title: 'Maksymalna moc czynna dla dopasowania' });
+      }
+    }
+    return list;
+  }, [doc.circuit.components, store.twoPortResult]);
 
   // Precompute atomic wire segments (KCL flow) & Laplace pre-switch data once, shared by SimulationOverlay & ProbeTooltip
   const wireFlowDefault = useMemo(() => buildWireFlowModel(doc.circuit, 'dc_ac'), [doc.circuit]);
@@ -193,7 +334,9 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({ store, svgRef })
       } else if (e.key === 'x' || e.key === 'X') {
         setWireBendHorizontalFirst((b) => !b);
       } else if (e.key === 'Escape') {
-        if (draftWire) {
+        if (contextMenu) {
+          setContextMenu(null);
+        } else if (draftWire) {
           setDraftWire(null);
         } else {
           store.setTool('select');
@@ -212,7 +355,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({ store, svgRef })
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [draftWire, store]);
+  }, [draftWire, contextMenu, store]);
 
   // Wheel zoom anchored at mouse cursor
   const handleWheel = useCallback(
@@ -277,6 +420,8 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({ store, svgRef })
   );
 
   const handleCanvasPointerDown = (e: React.PointerEvent) => {
+    if (contextMenu) setContextMenu(null);
+
     // Middle click or spacebar or pan tool -> pan
     if (e.button === 1 || spaceDown || tool === 'pan') {
       e.preventDefault();
@@ -284,14 +429,16 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({ store, svgRef })
       return;
     }
 
-    // Right click: rotate placement or cancel wire
+    // Right click: rotate placement or cancel wire (context menu handled in onContextMenu)
     if (e.button === 2) {
       e.preventDefault();
       if (draftWire) {
         if (draftWire.length >= 2) store.addWire(draftWire);
         setDraftWire(null);
+        suppressContextMenuRef.current = true;
       } else if (COMPONENT_TOOLS.has(tool)) {
         store.rotateSelectedOrPlacement();
+        suppressContextMenuRef.current = true;
       }
       return;
     }
@@ -302,7 +449,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({ store, svgRef })
     const gx = snapGrid(wPt.x);
     const gy = snapGrid(wPt.y);
 
-    // Finish or extend active wire
+    // Finish or extend active wire (supports snapping to pins AND mid-segments of existing wires!)
     if (tool === 'wire' || draftWire) {
       if (!draftWire) {
         setDraftWire([{ x: gx, y: gy }]);
@@ -310,10 +457,12 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({ store, svgRef })
         const full = computeWirePreviewPoints(draftWire, gx, gy);
         const key = `${gx},${gy}`;
         const hitPin = allPins.has(key);
-        const hitExistingWire = doc.circuit.wires.some((wire) =>
-          wire.points.some((p) => p.x === gx && p.y === gy)
-        );
-        if (hitPin || hitExistingWire || (gx === draftWire[draftWire.length - 1].x && gy === draftWire[draftWire.length - 1].y)) {
+        const hitExistingWire = isPointOnAnyWire(gx, gy);
+        if (
+          hitPin ||
+          hitExistingWire ||
+          (gx === draftWire[draftWire.length - 1].x && gy === draftWire[draftWire.length - 1].y)
+        ) {
           store.addWire(full);
           setDraftWire(null);
         } else {
@@ -325,7 +474,10 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({ store, svgRef })
 
     // Place circuit component (auto-return to Select unless Shift is held — beginner-friendly!)
     if (COMPONENT_TOOLS.has(tool)) {
-      store.addComponent(tool as ComponentKind, gx, gy);
+      const target = findWireInsertion(doc.circuit, tool as ComponentKind, wPt, placementRotation, Math.max(10, 8 / vp.zoom));
+      if (target?.blockedReason) return;
+      store.addComponent(tool as ComponentKind, target?.x ?? gx, target?.y ?? gy,
+        target?.rotation ?? placementRotation, target?.wireId);
       if (!e.shiftKey) {
         store.setTool('select');
       }
@@ -377,7 +529,9 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({ store, svgRef })
     setMouseWorld(wPt);
     setMouseClient({ x: e.clientX, y: e.clientY });
     const overOverlay = Boolean(
-      (e.target as HTMLElement | null)?.closest('.math-block, .plot-block, .note-block, .chrome-bar, .inspector-drawer')
+      (e.target as HTMLElement | null)?.closest(
+        '.math-block, .plot-block, .note-block, .chrome-bar, .inspector-drawer, .context-menu, .selection-action-bar, .empty-starter-card, .diag-floating-banner, .welcome-tip-pill'
+      )
     );
     setPointerOverOverlay(overOverlay);
   };
@@ -482,7 +636,15 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({ store, svgRef })
 
   // Unified geometric circuit probe (works on ANY component, junction, or point along any wire!)
   const probeTarget = useMemo(() => {
-    if (isDragging || spaceDown || draftWire || tool !== 'select' || pointerOverOverlay || !mouseClient) {
+    if (
+      isDragging ||
+      spaceDown ||
+      draftWire ||
+      contextMenu ||
+      tool !== 'select' ||
+      pointerOverOverlay ||
+      !mouseClient
+    ) {
       return null;
     }
     return findCircuitProbeTarget(
@@ -497,6 +659,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({ store, svgRef })
     isDragging,
     spaceDown,
     draftWire,
+    contextMenu,
     tool,
     pointerOverOverlay,
     mouseClient,
@@ -521,6 +684,37 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({ store, svgRef })
 
   const snapCurX = snapGrid(mouseWorld.x);
   const snapCurY = snapGrid(mouseWorld.y);
+  const isWiringMode = tool === 'wire' || Boolean(draftWire);
+  const showOpenPinIndicators = doc.circuit.components.length >= 2 || doc.circuit.wires.length > 0;
+
+  // Compute primary actionable diagnostic for the floating Circuit Doctor banner
+  const actionableDiags = diagnostics.items.filter(
+    (it) => it.severity === 'error' || it.severity === 'warning'
+  );
+  const primaryDiag = actionableDiags[0] ?? null;
+  const diagSig = actionableDiags.map((it) => it.id).join('|');
+  const showDiagBanner = Boolean(primaryDiag) && diagDismissedSig !== diagSig;
+
+  // Selected component or wire for floating quick-action bar
+  const selectedComp =
+    !isDragging && !contextMenu && selection?.type === 'component'
+      ? doc.circuit.components.find((c) => c.id === selection.id)
+      : undefined;
+  const selectedWire =
+    !isDragging && !contextMenu && selection?.type === 'wire'
+      ? doc.circuit.wires.find((wItem) => wItem.id === selection.id)
+      : undefined;
+  const parallelMeterPlacement = useMemo(() => selectedComp
+    ? findParallelVoltmeter(doc.circuit, selectedComp.id) : null, [doc.circuit, selectedComp]);
+
+  const dismissWelcomeTip = () => {
+    setWelcomeTipDismissed(true);
+    try {
+      localStorage.setItem(WELCOME_TIP_KEY, '1');
+    } catch {
+      // ignore
+    }
+  };
 
   return (
     <div
@@ -542,7 +736,22 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({ store, svgRef })
       onPointerMove={handleCanvasPointerMove}
       onPointerLeave={handleCanvasPointerLeave}
       onDoubleClick={handleCanvasDoubleClick}
-      onContextMenu={(e) => e.preventDefault()}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (suppressContextMenuRef.current) {
+          suppressContextMenuRef.current = false;
+          return;
+        }
+        if (draftWire || COMPONENT_TOOLS.has(tool)) return;
+        const wPt = clientToWorld(e.clientX, e.clientY);
+        setContextMenu({
+          kind: 'canvas',
+          worldX: wPt.x,
+          worldY: wPt.y,
+          clientX: e.clientX,
+          clientY: e.clientY,
+        });
+      }}
     >
       {/* ==================== SVG SCHEMATIC LAYER ==================== */}
       <svg
@@ -565,15 +774,39 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({ store, svgRef })
                   fill="none"
                   stroke="transparent"
                   strokeWidth={12}
-                  style={{ cursor: tool === 'wire' ? 'crosshair' : 'pointer' }}
+                  style={{ cursor: cursorStyle === 'default' ? 'pointer' : cursorStyle }}
                   onMouseEnter={() => setHoveredWireId(wire.id)}
                   onMouseLeave={() => setHoveredWireId(null)}
                   onPointerDown={(e) => {
-                    if (tool === 'wire' || draftWire) return; // let canvas handle wire junction click
+                    if (tool !== 'select' || draftWire) return; // let canvas handle drawing, insertion and panning
                     if (e.button !== 0 || spaceDown) return;
                     e.stopPropagation();
+                    setContextMenu(null);
                     store.setSelection({ type: 'wire', id: wire.id });
                   }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (suppressContextMenuRef.current) {
+                      suppressContextMenuRef.current = false;
+                      return;
+                    }
+                    if (draftWire || COMPONENT_TOOLS.has(tool)) {
+                      suppressContextMenuRef.current = false;
+                      return;
+                    }
+                    const point = clientToWorld(e.clientX, e.clientY);
+                    store.setSelection({ type: 'wire', id: wire.id });
+                    setContextMenu({
+                      kind: 'wire',
+                      id: wire.id,
+                      worldX: point.x,
+                      worldY: point.y,
+                      clientX: e.clientX,
+                      clientY: e.clientY,
+                    });
+                  }}
+                  onDoubleClick={(e) => e.stopPropagation()}
                 />
                 {isSel && (
                   <polyline
@@ -683,12 +916,26 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({ store, svgRef })
               }
               highlightedMesh={highlightedMeshCompIds.has(comp.id)}
               showAnnotations={store.showAnnotations}
+              showValues={true}
+              wiringMode={isWiringMode}
+              openPinKeys={showOpenPinIndicators ? diagnostics.openPinKeys : undefined}
+              mathRealEnv={store.mathRealEnv}
               branchResult={simResult.branches[comp.id]}
               simMode={simResult.mode}
               hasDot={inductorDotMap.get(comp.id) ?? null}
               isSensedControl={sensedControlMap.get(comp.id) ?? null}
-              onPointerDown={(e) => startComponentDrag(comp.id, e)}
-              onPinPointerDown={(pinIdx, e) => handlePinPointerDown(comp.id, pinIdx, e)}
+              onPointerDown={(e) => {
+                setContextMenu(null);
+                startComponentDrag(comp.id, e);
+              }}
+              onPinPointerDown={(pinIdx, e) => {
+                setContextMenu(null);
+                if (COMPONENT_TOOLS.has(tool)) {
+                  handleCanvasPointerDown(e);
+                  return;
+                }
+                handlePinPointerDown(comp.id, pinIdx, e);
+              }}
               onMouseEnter={() => setHoveredCompId(comp.id)}
               onMouseLeave={() => setHoveredCompId(null)}
               onToggleSwitch={(e) => {
@@ -700,6 +947,26 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({ store, svgRef })
                   const next = comp.spdtMode === 'pos1' ? 'pos2' : 'pos1';
                   store.updateComponent(comp.id, { spdtMode: next });
                 }
+              }}
+              onDoubleClickEdit={(e) => {
+                e.stopPropagation();
+                store.setSelection({ type: 'component', id: comp.id });
+                store.requestFocusValue();
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (draftWire || COMPONENT_TOOLS.has(tool)) {
+                  suppressContextMenuRef.current = false;
+                  return;
+                }
+                store.setSelection({ type: 'component', id: comp.id });
+                setContextMenu({
+                  kind: 'component',
+                  id: comp.id,
+                  clientX: e.clientX,
+                  clientY: e.clientY,
+                });
               }}
             />
           ))}
@@ -740,8 +1007,8 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({ store, svgRef })
             </g>
           )}
 
-          {/* 6. Active Draft Wire Preview + Magnetic Pin Snap Target */}
-          {(tool === 'wire' || draftWire) && allPins.has(`${snapCurX},${snapCurY}`) && (
+          {/* 6. Active Draft Wire Preview + Magnetic Pin / Wire Snap Target */}
+          {isWiringMode && (allPins.has(`${snapCurX},${snapCurY}`) || isPointOnAnyWire(snapCurX, snapCurY)) && (
             <circle
               cx={snapCurX}
               cy={snapCurY}
@@ -768,28 +1035,35 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({ store, svgRef })
           )}
 
           {/* 7. Component Placement Ghost Preview */}
-          {COMPONENT_TOOLS.has(tool) && (
-            <CircuitSymbol
-              comp={{
-                id: '__ghost__',
-                kind: tool as ComponentKind,
-                label: '',
-                x: snapCurX,
-                y: snapCurY,
-                rotation:
-                  tool === 'ground'
-                    ? 0
-                    : tool === 'voltage_source' || tool === 'current_source'
-                      ? 270
-                      : store.placementRotation,
-                valueExpr: '',
-              }}
-              selected={false}
-              hovered={false}
-              showAnnotations={false}
-              simMode="dc"
-              ghost
-            />
+          {COMPONENT_TOOLS.has(tool) && mouseClient && !pointerOverOverlay && (
+            <g pointerEvents="none">
+              {placementTarget && !placementTarget.blockedReason && (
+                <>
+                  <line x1={placementTarget.start.x} y1={placementTarget.start.y}
+                    x2={placementTarget.end.x} y2={placementTarget.end.y}
+                    stroke="var(--bg-canvas)" strokeWidth={12} />
+                  {[placementTarget.start, placementTarget.end].map((p, i) => (
+                    <circle key={i} cx={p.x} cy={p.y} r={5} fill="var(--accent-soft)" stroke="var(--accent)" />
+                  ))}
+                </>
+              )}
+              <CircuitSymbol
+                comp={{
+                  id: '__ghost__',
+                  kind: tool as ComponentKind,
+                  label: '',
+                  x: placementTarget && !placementTarget.blockedReason ? placementTarget.x : snapCurX,
+                  y: placementTarget && !placementTarget.blockedReason ? placementTarget.y : snapCurY,
+                  rotation: placementTarget?.rotation ?? placementRotation,
+                  valueExpr: '',
+                }}
+                selected={false}
+                hovered={false}
+                showAnnotations={false}
+                simMode="dc"
+                ghost
+              />
+            </g>
           )}
         </g>
       </svg>
@@ -837,6 +1111,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({ store, svgRef })
               selected={selection?.type === 'math' && selection.id === block.id}
               editing={store.editingMathId === block.id}
               zoom={vp.zoom}
+              circuitProbeSuggestions={circuitProbeSuggestions}
               onSelect={() => {
                 store.setSelection({ type: 'math', id: block.id });
                 store.setEditingNoteId(null);
@@ -884,6 +1159,471 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({ store, svgRef })
         ))}
       </div>
 
+      {/* Floating Quick-Action Pill above Selected Component or Wire */}
+      {selectedComp && tool === 'select' && (
+        <div
+          className="chrome-bar selection-action-bar"
+          style={{
+            left: vp.x + selectedComp.x * vp.zoom,
+            top: Math.max(66, vp.y + selectedComp.y * vp.zoom - 52 * vp.zoom - 18),
+          }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <span className="sel-action-label">{selectedComp.label}</span>
+          {parallelMeterPlacement && selectedComp.kind !== 'voltmeter' && (
+            <button type="button" className="sel-action-btn"
+              title="Podłącz woltomierz równolegle do tego elementu"
+              onClick={() => store.addVoltmeterAcross(selectedComp.id)}>
+              <Gauge size={13} /><span>Zmierz U</span>
+            </button>
+          )}
+          {(selectedComp.kind === 'switch_spst' || selectedComp.kind === 'switch_spdt') && (
+            <button
+              type="button"
+              className="sel-action-btn"
+              title="Przełącz stan klucza"
+              onClick={() => {
+                if (selectedComp.kind === 'switch_spst') {
+                  store.updateComponent(selectedComp.id, {
+                    switchMode: selectedComp.switchMode === 'open' ? 'closed' : 'open',
+                  });
+                } else {
+                  store.updateComponent(selectedComp.id, {
+                    spdtMode: selectedComp.spdtMode === 'pos1' ? 'pos2' : 'pos1',
+                  });
+                }
+              }}
+            >
+              <ToggleLeft size={13} />
+              <span>Przełącz</span>
+            </button>
+          )}
+          {selectedComp.kind !== 'ground' && (
+            <>
+              <button
+                type="button"
+                className="sel-action-btn"
+                title="Obróć o 90° (Tab / Q)"
+                onClick={store.rotateSelectedOrPlacement}
+              >
+                <RotateCw size={12.5} />
+                <span>Obróć</span>
+              </button>
+              <button
+                type="button"
+                className="sel-action-btn"
+                title="Odwróć o 180° (F)"
+                onClick={store.flipSelectedComponent}
+              >
+                <FlipHorizontal2 size={12.5} />
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            className="sel-action-btn"
+            title="Duplikuj (Ctrl+D)"
+            onClick={store.duplicateSelection}
+          >
+            <Copy size={12.5} />
+          </button>
+          <button
+            type="button"
+            className="sel-action-btn danger"
+            title="Usuń (Delete)"
+            onClick={store.deleteSelection}
+          >
+            <Trash2 size={12.5} />
+          </button>
+        </div>
+      )}
+
+      {selectedWire && tool === 'select' && selectedWire.points.length >= 2 && (() => {
+        const mid = selectedWire.points[Math.floor(selectedWire.points.length / 2)];
+        return (
+          <div
+            className="chrome-bar selection-action-bar"
+            style={{
+              left: vp.x + mid.x * vp.zoom,
+              top: Math.max(66, vp.y + mid.y * vp.zoom - 36),
+            }}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <span className="sel-action-label">Przewód</span>
+            <button
+              type="button"
+              className="sel-action-btn danger"
+              title="Usuń zaznaczony przewód (Delete)"
+              onClick={store.deleteSelection}
+            >
+              <Trash2 size={12.5} />
+              <span>Usuń</span>
+            </button>
+          </div>
+        );
+      })()}
+
+      {/* Smart Circuit Doctor Floating Banner (only appears when there's an error or actionable warning) */}
+      {showDiagBanner && primaryDiag && (
+        <div
+          className={`chrome-bar diag-floating-banner ${primaryDiag.severity === 'error' ? 'is-error' : 'is-warn'}`}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          {primaryDiag.severity === 'error' ? (
+            <AlertCircle size={15} style={{ color: 'var(--danger)', flexShrink: 0 }} />
+          ) : (
+            <AlertTriangle size={15} style={{ color: 'var(--amber)', flexShrink: 0 }} />
+          )}
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <strong>{primaryDiag.title}</strong>
+            <span className="diag-floating-sub"> — {primaryDiag.detail}</span>
+          </div>
+          {primaryDiag.action && (
+            <button
+              type="button"
+              className="text-btn active"
+              style={{ height: 24, fontSize: 11, flexShrink: 0 }}
+              onClick={() => store.executeDiagnosticAction(primaryDiag.action!)}
+            >
+              {primaryDiag.action.label}
+            </button>
+          )}
+          {actionableDiags.length > 1 && (
+            <button
+              type="button"
+              className="text-btn"
+              style={{ height: 24, fontSize: 11, flexShrink: 0 }}
+              onClick={() => {
+                store.setAnalysisTab('sim');
+                store.setInspectorOpen(true);
+              }}
+            >
+              +{actionableDiags.length - 1} więcej
+            </button>
+          )}
+          <button
+            type="button"
+            className="tool-btn"
+            style={{ width: 22, height: 22, flexShrink: 0 }}
+            title="Ukryj ten komunikat"
+            onClick={() => setDiagDismissedSig(diagSig)}
+          >
+            <X size={12} />
+          </button>
+        </div>
+      )}
+
+      {/* Empty Canvas Starter Card ("Od czego zaczynamy?" — disappears as soon as user starts drawing!) */}
+      {isDocEmpty && !starterDismissed && tool === 'select' && (
+        <div
+          className="chrome-bar empty-starter-card"
+          onPointerDown={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          <div className="empty-starter-header">
+            <div>
+              <h2>Pusty arkusz — od czego chcesz zacząć?</h2>
+              <p>
+                Wybierz gotowy szkielet do szybkiej edycji albo zacznij stawiać elementy z górnego paska.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="tool-btn"
+              style={{ width: 26, height: 26 }}
+              title="Schowaj i rysuj od zera"
+              onClick={() => setStarterDismissed(true)}
+            >
+              <X size={14} />
+            </button>
+          </div>
+
+          <div className="empty-starter-grid">
+            <button
+              type="button"
+              className="starter-tile"
+              onClick={() => store.addStarterCircuit('dc')}
+            >
+              <Zap size={16} style={{ color: 'var(--accent)' }} />
+              <strong>Prosty obwód DC</strong>
+              <span>Źródło 12 V, 3 rezystory i masa — gotowy do przerabiania</span>
+            </button>
+            <button
+              type="button"
+              className="starter-tile"
+              onClick={() => store.addStarterCircuit('ac')}
+            >
+              <Waves size={16} style={{ color: 'var(--teal)' }} />
+              <strong>Obwód AC (RLC)</strong>
+              <span>Sinusoida, R, L, C i wykres czasowy u(t), i(t)</span>
+            </button>
+            <button
+              type="button"
+              className="starter-tile"
+              onClick={() => store.addStarterCircuit('twoport')}
+            >
+              <GitFork size={16} style={{ color: 'var(--amber)' }} />
+              <strong>Dwójnik A–B (R_AB)</strong>
+              <span>Zaciski A i B gotowe do liczenia Thevenina i rezystancji</span>
+            </button>
+            <button
+              type="button"
+              className="starter-tile"
+              onClick={() => store.addStarterCircuit('laplace')}
+            >
+              <Activity size={16} style={{ color: 'var(--danger)' }} />
+              <strong>Laplace t ≥ 0 (RC)</strong>
+              <span>Klucz zamykany w t = 0 + pełna odpowiedź przejściowa</span>
+            </button>
+          </div>
+
+          <div className="empty-starter-footer">
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="text-btn"
+                style={{ border: '1px solid var(--border)' }}
+                onClick={() => {
+                  setStarterDismissed(true);
+                  store.addMathBlock(160, 180, '');
+                }}
+              >
+                <Sigma size={13} /> Sam kalkulator wzorów
+              </button>
+              {onOpenPresets && (
+                <button
+                  type="button"
+                  className="text-btn"
+                  style={{ border: '1px solid var(--border)' }}
+                  onClick={onOpenPresets}
+                >
+                  <BookOpen size={13} /> Rozwiązane zadania
+                </button>
+              )}
+              {onOpenHelp && (
+                <button
+                  type="button"
+                  className="text-btn"
+                  onClick={onOpenHelp}
+                >
+                  <HelpCircle size={13} /> Jak rysować?
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              className="text-btn"
+              style={{ fontSize: 11.5 }}
+              onClick={() => setStarterDismissed(true)}
+            >
+              Rysuję sam od zera
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Right-Click Context Menu */}
+      {contextMenu && (
+        <div
+          className="chrome-bar context-menu"
+          style={{
+            left: Math.max(8, Math.min(contextMenu.clientX, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 290)),
+            top: Math.max(8, Math.min(contextMenu.clientY, (typeof window !== 'undefined' ? window.innerHeight : 800) - 320)),
+          }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          {contextMenu.kind === 'component' && (() => {
+            const comp = doc.circuit.components.find((c) => c.id === contextMenu.id);
+            if (!comp) return null;
+            return (
+              <>
+                <div className="context-menu-title">Element {comp.label}</div>
+                {comp.kind !== 'voltmeter' && findParallelVoltmeter(doc.circuit, comp.id) && (
+                  <button type="button" className="context-menu-item" onClick={() => {
+                    store.addVoltmeterAcross(comp.id);
+                    setContextMenu(null);
+                  }}>
+                    <Gauge size={13} /> Podłącz woltomierz równolegle
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="context-menu-item"
+                  onClick={() => {
+                    store.setSelection({ type: 'component', id: comp.id });
+                    store.requestFocusValue();
+                    setContextMenu(null);
+                  }}
+                >
+                  <Pencil size={13} /> Edytuj wartość i ustawienia
+                </button>
+                {comp.kind !== 'ground' && (
+                  <>
+                    <button
+                      type="button"
+                      className="context-menu-item"
+                      onClick={() => {
+                        store.setSelection({ type: 'component', id: comp.id });
+                        store.rotateSelectedOrPlacement();
+                        setContextMenu(null);
+                      }}
+                    >
+                      <RotateCw size={13} /> Obróć o 90° (Q)
+                    </button>
+                    <button
+                      type="button"
+                      className="context-menu-item"
+                      onClick={() => {
+                        store.setSelection({ type: 'component', id: comp.id });
+                        store.flipSelectedComponent();
+                        setContextMenu(null);
+                      }}
+                    >
+                      <FlipHorizontal2 size={13} /> Odwróć polaryzację (F)
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="context-menu-item"
+                  onClick={() => {
+                    store.setSelection({ type: 'component', id: comp.id });
+                    store.duplicateSelection();
+                    setContextMenu(null);
+                  }}
+                >
+                  <Copy size={13} /> Duplikuj (Ctrl+D)
+                </button>
+                {['resistor', 'inductor', 'capacitor', 'voltage_source', 'current_source'].includes(comp.kind) && (
+                  <button
+                    type="button"
+                    className="context-menu-item"
+                    onClick={() => {
+                      const maxX = doc.circuit.components.reduce((m, c) => Math.max(m, c.x), 200);
+                      const isLap = store.laplaceAnimActive && store.laplaceResult?.ok;
+                      store.addPlotBlock(maxX + 120, 120, {
+                        title: `Przebiegi dla ${comp.label}`,
+                        kind: 'time',
+                        xMin: 0,
+                        xMax: isLap ? 10 : simResult.omega > 0 ? Number(((4 * Math.PI) / simResult.omega).toPrecision(3)) : 6,
+                        showDecomposition: isLap,
+                        series: isLap
+                          ? [
+                              { id: 'su', expr: `laplace_U(${comp.label})`, label: `u_${comp.label}(t)`, color: '#1d4ed8' },
+                              { id: 'si', expr: `laplace_I(${comp.label})`, label: `i_${comp.label}(t)`, color: '#b91c1c' },
+                            ]
+                          : [
+                              { id: 'su', expr: `u(${comp.label})`, label: `u_${comp.label}(t)`, color: '#1d4ed8' },
+                              { id: 'si', expr: `i(${comp.label})`, label: `i_${comp.label}(t)`, color: '#b91c1c' },
+                            ],
+                      });
+                      setContextMenu(null);
+                    }}
+                  >
+                    <LineChart size={13} /> Pokaż wykres u(t), i(t)
+                  </button>
+                )}
+                <div className="context-menu-sep" />
+                <button
+                  type="button"
+                  className="context-menu-item danger"
+                  onClick={() => {
+                    store.setSelection({ type: 'component', id: comp.id });
+                    store.deleteSelection();
+                    setContextMenu(null);
+                  }}
+                >
+                  <Trash2 size={13} /> Usuń (Delete)
+                </button>
+              </>
+            );
+          })()}
+
+          {contextMenu.kind === 'wire' && (
+            <>
+              <div className="context-menu-title">Przewód</div>
+              {contextWireInsertion?.blockedReason && (
+                <div className="wire-insertion-help" role="status">{contextWireInsertion.blockedReason}</div>
+              )}
+              {WIRE_INSERT_TOOLS.map(({ kind, label }) => {
+                const target = contextWireInsertion;
+                return (
+                  <button key={kind} type="button" className="context-menu-item"
+                    disabled={!target || Boolean(target.blockedReason)}
+                    title={target?.blockedReason ?? 'Wstaw element i automatycznie rozdziel przewód'}
+                    onClick={() => {
+                      if (!target || target.blockedReason) return;
+                      store.addComponent(kind, target.x, target.y, target.rotation, target.wireId);
+                      setContextMenu(null);
+                    }}>
+                    <Plus size={13} /> Wstaw: {label}
+                  </button>
+                );
+              })}
+              <div className="context-menu-sep" />
+              <button
+                type="button"
+                className="context-menu-item danger"
+                onClick={() => {
+                  store.setSelection({ type: 'wire', id: contextMenu.id });
+                  store.deleteSelection();
+                  setContextMenu(null);
+                }}
+              >
+                <Trash2 size={13} /> Usuń przewód (Delete)
+              </button>
+            </>
+          )}
+
+          {contextMenu.kind === 'canvas' && (
+            <>
+              <div className="context-menu-title">Plansza</div>
+              <button
+                type="button"
+                className="context-menu-item"
+                onClick={() => {
+                  store.addMathBlock(contextMenu.worldX, contextMenu.worldY - 12, '');
+                  setContextMenu(null);
+                }}
+              >
+                <Sigma size={13} /> Dodaj blok obliczeń (wzór)
+              </button>
+              <button
+                type="button"
+                className="context-menu-item"
+                onClick={() => {
+                  store.addPlotBlock(contextMenu.worldX, contextMenu.worldY);
+                  setContextMenu(null);
+                }}
+              >
+                <LineChart size={13} /> Dodaj wykres
+              </button>
+              <button
+                type="button"
+                className="context-menu-item"
+                onClick={() => {
+                  store.addNoteBlock(contextMenu.worldX, contextMenu.worldY - 10, '');
+                  setContextMenu(null);
+                }}
+              >
+                <Type size={13} /> Dodaj notatkę tekstową
+              </button>
+              <div className="context-menu-sep" />
+              <button
+                type="button"
+                className="context-menu-item"
+                onClick={() => {
+                  store.fitToContent();
+                  setContextMenu(null);
+                }}
+              >
+                <Maximize2 size={13} /> Dopasuj widok do zawartości
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
       {/* Floating Live Circuit Measurement Tooltip */}
       {probeTarget && mouseClient && (
         <CircuitProbeTooltip
@@ -902,7 +1642,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({ store, svgRef })
       )}
 
       {/* Contextual 1-line guidance above bottom transport bar (active tool / wire drawing hint) */}
-      {(draftWire || TOOL_HINTS[tool]) && (
+      {(draftWire || TOOL_HINTS[tool]) ? (
         <div
           className="chrome-bar"
           style={{
@@ -923,9 +1663,45 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({ store, svgRef })
           }}
         >
           {draftWire
-            ? 'Kliknij punkt końcowy (lub pin) · X zmienia załamanie · Dwuklik/Esc kończy'
-            : TOOL_HINTS[tool]}
+            ? 'Kliknij niebieską kropkę lub inny przewód, aby zakończyć · X zmienia zakręt · Esc przerywa'
+            : placementTarget?.blockedReason
+              ?? (placementTarget && tool !== 'voltmeter' ? 'Kliknij, aby wstawić w przewód · Obrót i rozcięcie połączenia są automatyczne · Shift = wstaw kilka'
+                : TOOL_HINTS[tool])}
         </div>
+      ) : (
+        !welcomeTipDismissed &&
+        !isDocEmpty && (
+          <div
+            className="chrome-bar welcome-tip-pill"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <span>
+              <strong>Podpowiedź:</strong> najedź myszką na element lub przewód, by zmierzyć U i I · kliknij element, by go edytować · dwuklik na tło dodaje wzór
+            </span>
+            {onOpenHelp && (
+              <button
+                type="button"
+                className="text-btn active"
+                style={{ height: 22, fontSize: 11, padding: '0 7px', flexShrink: 0 }}
+                onClick={() => {
+                  dismissWelcomeTip();
+                  onOpenHelp();
+                }}
+              >
+                Jak zacząć?
+              </button>
+            )}
+            <button
+              type="button"
+              className="tool-btn"
+              style={{ width: 20, height: 20, flexShrink: 0 }}
+              title="Zamknij podpowiedź"
+              onClick={dismissWelcomeTip}
+            >
+              <X size={11} />
+            </button>
+          </div>
+        )
       )}
     </div>
   );

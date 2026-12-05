@@ -402,7 +402,7 @@ export const CircuitProbeTooltip: React.FC<CircuitProbeTooltipProps> = ({
         </div>
 
         {!simResult.ok && !isLaplaceLive ? (
-          <div className="probe-empty">Obwód niepełny — brak symulacji</div>
+          <div className="probe-empty">Brak symulacji — sprawdź wskazówki u góry</div>
         ) : hasTwoCols ? (
           <div className="probe-grid probe-grid-2col">
             <div className="probe-col-head" />
@@ -468,7 +468,7 @@ export const CircuitProbeTooltip: React.FC<CircuitProbeTooltipProps> = ({
         </div>
 
         {!simResult.ok && !isLaplaceLive ? (
-          <div className="probe-empty">Obwód niepełny — brak symulacji</div>
+          <div className="probe-empty">Brak symulacji — sprawdź wskazówki u góry</div>
         ) : hasTwoCols ? (
           <div className="probe-grid probe-grid-2col">
             <div className="probe-col-head" />
@@ -551,7 +551,7 @@ export const CircuitProbeTooltip: React.FC<CircuitProbeTooltipProps> = ({
             )}
           </div>
           {!simResult.ok && !isLaplaceLive ? (
-            <div className="probe-empty">Obwód niepełny — brak symulacji</div>
+            <div className="probe-empty">Brak symulacji — sprawdź wskazówki u góry</div>
           ) : hasTwoCols ? (
             <div className="probe-grid probe-grid-2col">
               <div className="probe-col-head" />
@@ -613,7 +613,7 @@ export const CircuitProbeTooltip: React.FC<CircuitProbeTooltipProps> = ({
         {specInfo.spec && <div className="probe-spec">{specInfo.spec}</div>}
 
         {!simResult.ok && !isLaplaceLive ? (
-          <div className="probe-empty">Obwód niepełny — brak symulacji</div>
+          <div className="probe-empty">Brak symulacji — sprawdź wskazówki u góry</div>
         ) : !branch && !isLaplaceLive ? null : hasTwoCols ? (
           <div className="probe-grid probe-grid-2col">
             <div className="probe-col-head" />
@@ -699,6 +699,11 @@ export const CircuitProbeTooltip: React.FC<CircuitProbeTooltipProps> = ({
             )}
           </div>
         )}
+        <div className="probe-hint">
+          {comp.kind === 'switch_spst' || comp.kind === 'switch_spdt'
+            ? 'Dwuklik przełącza stan · klik = opcje'
+            : 'Kliknij, by edytować · dwuklik = wartość'}
+        </div>
       </>
     );
   };

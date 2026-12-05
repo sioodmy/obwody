@@ -21,7 +21,7 @@ import {
   solveIntPolySystemBareiss,
   invertLaplaceSum,
 } from '../polyExact';
-import { buildNetlist, isSpstClosed, getSpdtActivePin } from './netlist';
+import { buildNetlist, isSpstClosed, getSpdtActivePin, type Netlist } from './netlist';
 import { solveCircuitAtOmega, evaluateSourceSpec } from './mna';
 import type { LaplaceCircuitResult, LaplaceBranchResult } from '../../types/analysis';
 
@@ -111,7 +111,8 @@ function getSourceOperatorTerms(
  */
 export function solveCircuitLaplace(
   circuit: CircuitData,
-  env: RealEnv = {}
+  env: RealEnv = {},
+  netlistOverride?: Netlist
 ): LaplaceCircuitResult {
   const defaultOmega = evalSimpleExprToReal(circuit.defaultOmegaExpr, env) ?? 1;
 
@@ -124,7 +125,7 @@ export function solveCircuitLaplace(
 
   let preSol: ReturnType<typeof solveCircuitAtOmega> | null = null;
   if (circuit.laplaceInitMode === 'steady_state') {
-    const preNet = buildNetlist(circuit, 't_before');
+    const preNet = netlistOverride ?? buildNetlist(circuit, 't_before');
     preSol = solveCircuitAtOmega(circuit, { omega: 0, phase: 't_before', netlist: preNet, env });
   }
 
@@ -195,7 +196,7 @@ export function solveCircuitLaplace(
   // --------------------------------------------------------------------------
   // STEP 2: Build exact s-domain MNA system for t >= 0 (phase = 't_after')
   // --------------------------------------------------------------------------
-  const postNet = buildNetlist(circuit, 't_after');
+  const postNet = netlistOverride ?? buildNetlist(circuit, 't_after');
   const numNodes = postNet.nodes.length;
   if (numNodes <= 1) {
     return {

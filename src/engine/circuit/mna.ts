@@ -646,9 +646,10 @@ export function solveCircuitAtOmega(
  */
 export function simulateCircuitSteadyState(
   circuit: CircuitData,
-  env: RealEnv = {}
+  env: RealEnv = {},
+  netlistOverride?: Netlist
 ): CircuitSimResult {
-  const netlist = buildNetlist(circuit, 'dc_ac');
+  const netlist = netlistOverride ?? buildNetlist(circuit, 'dc_ac');
   const warnings: string[] = [];
   if (!netlist.hasExplicitGround && circuit.components.length > 0) {
     warnings.push(`Brak elementu GND — przyjęto węzeł ${netlist.nodes[0]?.name ?? '0'} jako odniesienie (0 V).`);

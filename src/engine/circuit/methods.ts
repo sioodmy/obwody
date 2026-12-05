@@ -19,7 +19,7 @@ import {
 import { evalSimpleExprToReal } from '../math/evaluator';
 import { identToLatex } from '../math/latex';
 import type { RealEnv } from '../math/laplace';
-import { buildNetlist, isSpstClosed, getSpdtActivePin } from './netlist';
+import { buildNetlist, isSpstClosed, getSpdtActivePin, type Netlist } from './netlist';
 import { solveCircuitAtOmega, evaluateSourceSpec } from './mna';
 import type { MethodsResult } from '../../types/analysis';
 
@@ -29,9 +29,10 @@ import type { MethodsResult } from '../../types/analysis';
  */
 export function analyzeCircuitMethods(
   circuit: CircuitData,
-  env: RealEnv = {}
+  env: RealEnv = {},
+  netlistOverride?: Netlist
 ): MethodsResult {
-  const netlist = buildNetlist(circuit, 'dc_ac');
+  const netlist = netlistOverride ?? buildNetlist(circuit, 'dc_ac');
   const defaultOmega = evalSimpleExprToReal(circuit.defaultOmegaExpr, env) ?? 1;
 
   // Determine primary frequency

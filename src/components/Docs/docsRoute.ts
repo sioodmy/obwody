@@ -1,4 +1,9 @@
+import { courseIds, type CourseId } from './course/lessons';
+
 export type DocsPageId =
+  | CourseId
+  | 'kurs-egzamin'
+  | 'mapa-pojec'
   | 'wprowadzenie'
   | 'szybki-start'
   | 'edytor-schematow'
@@ -12,6 +17,7 @@ export type DocsPageId =
 export const DEFAULT_DOCS_PAGE: DocsPageId = 'wprowadzenie';
 
 export const VALID_DOCS_PAGES: ReadonlySet<DocsPageId> = new Set<DocsPageId>([
+  ...courseIds, 'mapa-pojec', 'kurs-egzamin',
   'wprowadzenie',
   'szybki-start',
   'edytor-schematow',

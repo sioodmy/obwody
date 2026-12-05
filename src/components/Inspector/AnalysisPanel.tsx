@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { LineChart, Plus } from 'lucide-react';
+import { LineChart, Plus, AlertCircle, AlertTriangle, Info, CheckCircle2, Circle, Calculator, Zap } from 'lucide-react';
 import type { WorkspaceStore } from '../../store/useWorkspaceStore';
 import { KatexMath } from '../common/KatexMath';
 import {
@@ -9,13 +9,55 @@ import {
   cIsReal,
   cIsZero,
 } from '../../engine/complex';
+import { evalSimpleExprToReal } from '../../engine/math/evaluator';
+import type { CircuitDiagnosticItem } from '../../engine/circuit/diagnostics';
 
 interface AnalysisPanelProps {
   store: WorkspaceStore;
 }
 
+const DiagnosticCard: React.FC<{ item: CircuitDiagnosticItem; store: WorkspaceStore }> = ({
+  item,
+  store,
+}) => {
+  const Icon =
+    item.severity === 'error'
+      ? AlertCircle
+      : item.severity === 'warning'
+        ? AlertTriangle
+        : Info;
+  const cls =
+    item.severity === 'error'
+      ? 'diag-card diag-error'
+      : item.severity === 'warning'
+        ? 'diag-card diag-warn'
+        : 'diag-card diag-info';
+
+  return (
+    <div className={cls}>
+      <Icon size={14} style={{ flexShrink: 0, marginTop: 1 }} />
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontWeight: 600, fontSize: 12 }}>{item.title}</div>
+        <div style={{ fontSize: 11.5, opacity: 0.92, marginTop: 2, lineHeight: 1.45 }}>
+          {item.detail}
+        </div>
+        {item.action && (
+          <button
+            type="button"
+            className="text-btn active"
+            style={{ height: 24, fontSize: 11, marginTop: 6, padding: '0 8px' }}
+            onClick={() => store.executeDiagnosticAction(item.action!)}
+          >
+            {item.action.label}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+};
+
 export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
-  const { analysisTab, simResult, twoPortResult, methodsResult, laplaceResult, doc } = store;
+  const { analysisTab, simResult, twoPortResult, methodsResult, laplaceResult, doc, diagnostics } = store;
   const [methodSubTab, setMethodSubTab] = useState<'mnw' | 'mpo' | 'super'>('mnw');
   const [selectedLaplaceKey, setSelectedLaplaceKey] = useState<string>('');
 
@@ -38,11 +80,15 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
    * ======================================================================== */
   if (analysisTab === 'sim') {
     const branches = Object.values(simResult.branches);
+    const defaultOmegaVal = evalSimpleExprToReal(doc.circuit.defaultOmegaExpr, store.mathRealEnv);
+
     return (
       <div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'end', marginBottom: 10 }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'end', marginBottom: 6 }}>
           <div style={{ flex: 1 }}>
-            <label className="field-label">Domyślna pulsacja ω [rad/s]</label>
+            <label className="field-label" title="Domyślna pulsacja ω = 2πf dla analizy AC i dwójnika">
+              Domyślna pulsacja ω [rad/s]
+            </label>
             <input
               className="field-input"
               value={doc.circuit.defaultOmegaExpr}
@@ -51,22 +97,55 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
           </div>
           <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-muted)', paddingBottom: 5 }}>
             {simResult.mode === 'dc'
-              ? 'DC (ω = 0)'
+              ? 'DC (prąd stały)'
               : simResult.mode === 'multi_freq'
                 ? `AC (${simResult.frequencies.length} częst.)`
-                : `AC ω = ${fmtNum(simResult.omega, 4)}`}
+                : `AC · f = ${fmtNum(simResult.omega / (2 * Math.PI), 3)} Hz`}
           </div>
         </div>
+        {defaultOmegaVal !== null && defaultOmegaVal > 0 && simResult.mode === 'dc' && (
+          <div style={{ fontSize: 10.5, color: 'var(--ink-faint)', marginBottom: 8 }}>
+            Domyślne ω = {fmtNum(defaultOmegaVal, 3)} rad/s (f = {fmtNum(defaultOmegaVal / (2 * Math.PI), 3)} Hz)
+          </div>
+        )}
 
-        {!simResult.ok ? (
-          <div style={{ color: 'var(--danger)', fontSize: 12, padding: '8px 0' }}>{simResult.error}</div>
-        ) : (
+        {/* Friendly Circuit Doctor diagnostics */}
+        {diagnostics.items.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 10 }}>
+            {diagnostics.items.map((item) => (
+              <DiagnosticCard key={item.id} item={item} store={store} />
+            ))}
+          </div>
+        )}
+
+        {doc.circuit.components.length === 0 ? (
+          <div className="inspector-info-box" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div>
+              <strong>Plansza jest pusta.</strong> Postaw elementy z górnego paska albo zacznij od gotowego prostego obwodu:
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="text-btn active"
+                onClick={() => store.addStarterCircuit('dc')}
+              >
+                <Zap size={12} /> Prosty obwód DC
+              </button>
+              <button
+                type="button"
+                className="text-btn"
+                style={{ border: '1px solid var(--border)' }}
+                onClick={() => store.addStarterCircuit('ac')}
+              >
+                Obwód AC (RLC)
+              </button>
+            </div>
+          </div>
+        ) : !simResult.ok ? null : (
           <>
-            {simResult.warnings.length > 0 && (
-              <div style={{ fontSize: 11, color: 'var(--ink-muted)', marginBottom: 8 }}>
-                {simResult.warnings[0]}
-              </div>
-            )}
+            <div style={{ fontSize: 11, color: 'var(--ink-muted)', marginBottom: 8 }}>
+              Wskazówka: najedź myszką na dowolny element lub przewód na schemacie, by zobaczyć pomiar na żywo. Kliknij wiersz poniżej, aby zaznaczyć element.
+            </div>
 
             {/* Quick plot insertion buttons */}
             <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 10 }}>
@@ -139,7 +218,7 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
               )}
             </div>
 
-            <div className="section-heading">Potencjały węzłów</div>
+            <div className="section-heading">Potencjały węzłów (względem masy 0 V)</div>
             <table className="data-table">
               <thead>
                 <tr>
@@ -168,7 +247,7 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
               </tbody>
             </table>
 
-            <div className="section-heading">Gałęzie (napięcia, prądy, moce)</div>
+            <div className="section-heading">Gałęzie (napięcia, prądy i moc)</div>
             <table className="data-table">
               <thead>
                 <tr>
@@ -182,6 +261,7 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
                   <tr
                     key={br.componentId}
                     style={{ cursor: 'pointer' }}
+                    title={`Kliknij, aby edytować ${br.label}`}
                     onClick={() => store.setSelection({ type: 'component', id: br.componentId })}
                   >
                     <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 500 }}>{br.label}</td>
@@ -216,14 +296,23 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
               </tbody>
             </table>
 
-            <div className="section-heading">Bilans mocy odbiorników</div>
+            <div className="section-heading">Łączna moc odbiorników</div>
             <div style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 3 }}>
-              <KatexMath
-                tex={`P = ${fmtNum(simResult.totalActivePower, 4)}\\,\\text{W},\\quad Q = ${fmtNum(simResult.totalReactivePower, 4)}\\,\\text{var}`}
-              />
-              <KatexMath
-                tex={`|S| = ${fmtNum(simResult.totalApparentPower, 4)}\\,\\text{VA},\\quad \\cos\\varphi = ${fmtNum(simResult.powerFactor, 4)}`}
-              />
+              {simResult.mode === 'dc' ? (
+                <KatexMath tex={`P = ${fmtNum(simResult.totalActivePower, 4)}\\,\\text{W}`} />
+              ) : (
+                <>
+                  <KatexMath
+                    tex={`P = ${fmtNum(simResult.totalActivePower, 4)}\\,\\text{W},\\quad Q = ${fmtNum(simResult.totalReactivePower, 4)}\\,\\text{var}`}
+                  />
+                  <KatexMath
+                    tex={`|S| = ${fmtNum(simResult.totalApparentPower, 4)}\\,\\text{VA},\\quad \\cos\\varphi = ${fmtNum(simResult.powerFactor, 4)}`}
+                  />
+                  <div style={{ fontSize: 10.5, color: 'var(--ink-faint)' }}>
+                    P = moc czynna · Q = moc bierna · |S| = moc pozorna · cos φ = współczynnik mocy
+                  </div>
+                </>
+              )}
             </div>
           </>
         )}
@@ -236,7 +325,58 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
    * ======================================================================== */
   if (analysisTab === 'twoport') {
     if (!twoPortResult.ok) {
-      return <div style={{ color: 'var(--ink-muted)', fontSize: 12 }}>{twoPortResult.error}</div>;
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="inspector-info-box">
+            <strong>Do czego służy zakładka Dwójnik A–B?</strong>
+            <div style={{ marginTop: 4 }}>
+              Automatycznie liczy <strong>rezystancję / impedancję zastępczą</strong> (również symbolicznie krok po kroku), <strong>równoważnik Thevenina (E_g, Z_g)</strong>, <strong>Nortona (I_g)</strong> oraz <strong>maksymalną moc P_max</strong> widziane z zacisków A i B.
+            </div>
+          </div>
+
+          <div className="checklist-box">
+            <div className="checklist-row">
+              {diagnostics.hasTerminalA ? (
+                <CheckCircle2 size={14} style={{ color: 'var(--teal)' }} />
+              ) : (
+                <Circle size={14} style={{ color: 'var(--ink-faint)' }} />
+              )}
+              <span>Zacisk pomiarowy <strong>A</strong> podłączony do obwodu</span>
+            </div>
+            <div className="checklist-row">
+              {diagnostics.hasTerminalB ? (
+                <CheckCircle2 size={14} style={{ color: 'var(--teal)' }} />
+              ) : (
+                <Circle size={14} style={{ color: 'var(--ink-faint)' }} />
+              )}
+              <span>Zacisk pomiarowy <strong>B</strong> w innym węźle obwodu</span>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="text-btn active"
+              onClick={() => store.setTool('terminal')}
+            >
+              Wybierz narzędzie Zacisk A / B (klawisz A)
+            </button>
+            {doc.circuit.components.length === 0 && (
+              <button
+                type="button"
+                className="text-btn"
+                style={{ border: '1px solid var(--border)' }}
+                onClick={() => store.addStarterCircuit('twoport')}
+              >
+                Wstaw gotowy przykład A–B
+              </button>
+            )}
+          </div>
+          {diagnostics.hasTerminalA && diagnostics.hasTerminalB && twoPortResult.error && (
+            <div style={{ color: 'var(--danger)', fontSize: 11.5 }}>{twoPortResult.error}</div>
+          )}
+        </div>
+      );
     }
 
     const isDC = twoPortResult.omega === 0 && cIsReal(twoPortResult.zg, 1e-7);
@@ -248,14 +388,20 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
           {twoPortResult.omega > 0 ? ` (ω = ${fmtNum(twoPortResult.omega, 4)} rad/s)` : ''}
         </div>
 
+        <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
+          Wyniki widziane od strony zacisków <strong>{twoPortResult.terminalA}</strong> i <strong>{twoPortResult.terminalB}</strong>:
+        </div>
+
         {twoPortResult.symbolicRLatex && (
           <div className="katex-scroll" style={{ padding: '6px 8px', background: 'var(--bg-subtle)', borderRadius: 4 }}>
+            <div style={{ fontSize: 10.5, color: 'var(--ink-muted)', marginBottom: 2 }}>Wzór symboliczny:</div>
             <KatexMath tex={`R_{AB} = ${twoPortResult.symbolicRLatex}`} />
           </div>
         )}
 
         {twoPortResult.symbolicZjwLatex && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5, padding: '6px 8px', background: 'var(--bg-subtle)', borderRadius: 4 }}>
+            <div style={{ fontSize: 10.5, color: 'var(--ink-muted)' }}>Impedancja i admitancja symbolicznie:</div>
             <div className="katex-scroll">
               <KatexMath tex={`Z_{AB}(s) = ${twoPortResult.symbolicZsLatex}`} />
             </div>
@@ -269,6 +415,9 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
         )}
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+          <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
+            {isDC ? 'Rezystancja i konduktancja zastępcza:' : 'Impedancja i admitancja zastępcza:'}
+          </div>
           <div className="katex-scroll">
             <KatexMath
               tex={
@@ -288,6 +437,9 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
         {!cIsZero(twoPortResult.eg, 1e-10) && (
           <>
             <div className="section-heading">Twierdzenie Thevenina i Nortona</div>
+            <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
+              E_g = napięcie między rozwartymi zaciskami A–B · I_g = prąd przy ich zwarciu:
+            </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
               <div className="katex-scroll">
                 <KatexMath
@@ -319,6 +471,9 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
         {twoPortResult.matching && (
           <>
             <div className="section-heading">Dopasowanie na maksymalną moc czynną</div>
+            <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
+              Aby odbiornik odebrał największą moc, jego impedancja musi być sprzężeniem Z_g*:
+            </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
               <div className="katex-scroll">
                 <KatexMath
@@ -352,6 +507,27 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
             </div>
           </>
         )}
+
+        <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', paddingTop: 4, borderTop: '1px solid var(--border)' }}>
+          <button
+            type="button"
+            className="text-btn"
+            style={{ border: '1px solid var(--border)', fontSize: 11 }}
+            onClick={() => store.addMathProbe(isDC ? 'R_AB' : 'Z_g')}
+          >
+            <Calculator size={12} /> + Wstaw {isDC ? 'R_AB' : 'Z_g'} na planszę
+          </button>
+          {!cIsZero(twoPortResult.eg, 1e-10) && (
+            <button
+              type="button"
+              className="text-btn"
+              style={{ border: '1px solid var(--border)', fontSize: 11 }}
+              onClick={() => store.addMathProbe('E_g')}
+            >
+              <Calculator size={12} /> + Wstaw E_g
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -362,8 +538,26 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
   if (analysisTab === 'methods') {
     if (!methodsResult || !methodsResult.ok) {
       return (
-        <div style={{ color: 'var(--ink-muted)', fontSize: 12 }}>
-          {methodsResult?.error ?? 'Zbuduj zamknięty obwód, aby wygenerować równania MNW, MPO i superpozycji.'}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="inspector-info-box">
+            <strong>Gotowe równania do przepisania na kolokwium i laboratoria!</strong>
+            <div style={{ marginTop: 4 }}>
+              Zbuduj zamknięty obwód ze źródłem i masą (GND), a program sam wygeneruje układ równań dla <strong>MNW</strong> (węzłowa), <strong>MPO</strong> (oczkowa) oraz <strong>Superpozycji</strong>.
+            </div>
+          </div>
+          {diagnostics.items.map((item) => (
+            <DiagnosticCard key={item.id} item={item} store={store} />
+          ))}
+          {doc.circuit.components.length === 0 && (
+            <button
+              type="button"
+              className="text-btn active"
+              style={{ alignSelf: 'flex-start' }}
+              onClick={() => store.addStarterCircuit('dc')}
+            >
+              <Zap size={12} /> Wstaw prosty obwód DC do nauki
+            </button>
+          )}
         </div>
       );
     }
@@ -395,8 +589,8 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
 
         {methodSubTab === 'mnw' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
-              Węzeł odniesienia: <strong>{methodsResult.mnw.refNode}</strong> (0 V)
+            <div className="inspector-info-box">
+              <strong>Metoda Napięć Węzłowych (MNW):</strong> układa bilans prądów (I prawo Kirchhoffa) dla każdego węzła poza masą <strong>{methodsResult.mnw.refNode} (0 V)</strong>.
             </div>
             <div className="section-heading">Równania węzłowe (MNW)</div>
             {methodsResult.mnw.equationsLatex.map((eq, i) => (
@@ -412,7 +606,7 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
                 </div>
               </>
             )}
-            <div className="section-heading">Rozwiązanie</div>
+            <div className="section-heading">Wyznaczone potencjały węzłów</div>
             {methodsResult.mnw.solutionsLatex.map((sol, i) => (
               <div key={i} className="katex-scroll">
                 <KatexMath tex={sol} />
@@ -423,11 +617,20 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
 
         {methodSubTab === 'mpo' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
-              Najedź na oczko, aby podświetlić jego gałęzie na schemacie.
+            <div className="inspector-info-box">
+              <strong>Metoda Prądów Oczkowych (MPO):</strong> układa równania napięć (II prawo Kirchhoffa) dla zamkniętych pętli. <strong>Najedź na wiersz oczka</strong>, aby podświetlić je na schemacie!
             </div>
             {methodsResult.mpo.notes.map((n, i) => (
-              <div key={i} style={{ fontSize: 11.5, color: 'var(--teal)', background: 'var(--bg-subtle)', padding: '6px 8px', borderRadius: 4 }}>
+              <div
+                key={i}
+                style={{
+                  fontSize: 11.5,
+                  color: 'var(--teal)',
+                  background: 'var(--bg-subtle)',
+                  padding: '6px 8px',
+                  borderRadius: 4,
+                }}
+              >
                 {n}
               </div>
             ))}
@@ -442,9 +645,13 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
                   borderRadius: 4,
                   background: store.highlightedMeshId === m.id ? 'var(--accent-soft)' : 'var(--bg-subtle)',
                   cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
                 }}
               >
                 <KatexMath tex={`${m.name} = ${m.currentLatex}`} />
+                <span style={{ fontSize: 10, color: 'var(--ink-faint)' }}>najedź</span>
               </div>
             ))}
 
@@ -466,10 +673,13 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
 
         {methodSubTab === 'super' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div className="inspector-info-box">
+              <strong>Metoda Superpozycji:</strong> liczy osobno wpływ każdego źródła (pozostałe źródła napięcia są zwarte, a prądu rozwarte), a potem sumuje składowe.
+            </div>
             {methodsResult.superposition.sources.map((src) => (
               <div key={src.sourceId}>
                 <div className="section-heading">
-                  Składowa od źródła {src.sourceLabel}
+                  Gdy działa tylko źródło {src.sourceLabel}
                   {src.omega > 0 ? ` (ω = ${fmtNum(src.omega, 3)})` : ' (DC)'}
                 </div>
                 <table className="data-table">
@@ -493,7 +703,7 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
               </div>
             ))}
 
-            <div className="section-heading">Suma superpozycji</div>
+            <div className="section-heading">Suma końcowa (wszystkie źródła razem)</div>
             <table className="data-table">
               <thead>
                 <tr>
@@ -524,10 +734,22 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
   const activeSig =
     laplaceResult?.ok && selectedLaplaceKey ? laplaceResult.signals[selectedLaplaceKey] : undefined;
 
+  const formatLaplaceOption = (key: string): string => {
+    const [prefix, target] = key.split(':');
+    if (prefix === 'U') return `Napięcie na ${target}  —  u_${target}(t)`;
+    if (prefix === 'I') return `Prąd przez ${target}  —  i_${target}(t)`;
+    if (prefix === 'V') return `Potencjał węzła ${target}  —  v_${target}(t)`;
+    return key.replace(':', '(') + ')';
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="inspector-info-box">
+        <strong>Stany nieustalone (Laplace t ≥ 0):</strong> pokazuje, jak napięcia i prądy zmieniają się w czasie po przełączeniu klucza w <code>t = 0</code> lub włączeniu zasilania.
+      </div>
+
       <div>
-        <label className="field-label">Warunki początkowe (t = 0⁻)</label>
+        <label className="field-label">Warunki początkowe tuż przed przełączeniem (t = 0⁻)</label>
         <select
           className="field-select"
           value={doc.circuit.laplaceInitMode}
@@ -537,20 +759,44 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
             })
           }
         >
-          <option value="steady_state">Stan ustalony dla t &lt; 0 (automatycznie)</option>
-          <option value="zero">Warunki początkowe zerowe</option>
+          <option value="steady_state">Stan ustalony dla t &lt; 0 (wylicz automatycznie)</option>
+          <option value="zero">Zerowe warunki początkowe (L i C rozładowane)</option>
         </select>
+        <div style={{ fontSize: 10.5, color: 'var(--ink-faint)', marginTop: 3 }}>
+          Dla konkretnej cewki lub kondensatora możesz też wpisać własne u_C(0⁻) / i_L(0⁻) po jego kliknięciu.
+        </div>
       </div>
 
       {!laplaceResult || !laplaceResult.ok ? (
-        <div style={{ color: 'var(--danger)', fontSize: 12 }}>
-          {laplaceResult?.error ?? 'Brak danych do analizy operatorowej.'}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {doc.circuit.components.length === 0 ? (
+            <div className="inspector-info-box">
+              Narysuj obwód z <strong>Kluczem (K)</strong> w trybie <em>t = 0</em> oraz elementem L lub C — albo kliknij poniżej, by zobaczyć gotowy przykład ładowania RC:
+              <div style={{ marginTop: 8 }}>
+                <button
+                  type="button"
+                  className="text-btn active"
+                  onClick={() => store.addStarterCircuit('laplace')}
+                >
+                  <Zap size={12} /> Wstaw prosty obwód RC (Laplace)
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="diag-card diag-error">
+              <AlertCircle size={14} style={{ flexShrink: 0, marginTop: 1 }} />
+              <div>
+                <strong>Nie udało się wyznaczyć odpowiedzi Laplace’a</strong>
+                <div style={{ marginTop: 2 }}>{laplaceResult?.error ?? 'Sprawdź, czy obwód jest zamknięty i ma podłączoną masę GND.'}</div>
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         <>
           {laplaceResult.initialConditions.length > 0 && (
             <>
-              <div className="section-heading">Warunki początkowe</div>
+              <div className="section-heading">1. Warunki początkowe (energia przed t = 0)</div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 {laplaceResult.initialConditions.map((ic) => (
                   <div key={ic.componentId} className="katex-scroll">
@@ -563,7 +809,7 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
 
           {laplaceResult.operatorModelsLatex.length > 0 && (
             <>
-              <div className="section-heading">Modele operatorowe (dziedzina s)</div>
+              <div className="section-heading">2. Modele operatorowe (w dziedzinie s)</div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5, color: 'var(--ink-muted)' }}>
                 {laplaceResult.operatorModelsLatex.map((m, i) => (
                   <div key={i} className="katex-scroll">
@@ -574,7 +820,7 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
             </>
           )}
 
-          <div className="section-heading">Wybrana wielkość dla t ≥ 0</div>
+          <div className="section-heading">3. Wybierz szukaną wielkość dla t ≥ 0</div>
           <select
             className="field-select"
             value={selectedLaplaceKey}
@@ -582,7 +828,7 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
           >
             {laplaceResult.availableKeys.map((k) => (
               <option key={k.key} value={k.key}>
-                {k.key.replace(':', '(')})
+                {formatLaplaceOption(k.key)}
               </option>
             ))}
           </select>
@@ -607,7 +853,7 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
 
               <div style={{ background: 'var(--accent-soft)', padding: '8px 10px', borderRadius: 4 }}>
                 <div className="field-label" style={{ color: 'var(--accent)' }}>
-                  Odpowiedź czasowa dla t ≥ 0
+                  Wynik końcowy — odpowiedź w czasie (t ≥ 0)
                 </div>
                 <div className="katex-scroll">
                   <KatexMath tex={activeSig.timeDomainLatex} />
@@ -616,18 +862,22 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
 
               {activeSig.hasImpulse && activeSig.impulseLatex && (
                 <div style={{ fontSize: 11.5, color: 'var(--danger)' }}>
-                  Zawiera składową impulsową (dystrybucję Diraca):{' '}
+                  Uwaga — zawiera składową impulsową (szpilkę Diraca δ(t)):{' '}
                   <KatexMath tex={activeSig.impulseLatex} />
                 </div>
               )}
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
                 <div className="katex-scroll">
-                  <span style={{ color: 'var(--teal)', fontSize: 11, fontWeight: 500 }}>Ustalona: </span>
+                  <span style={{ color: 'var(--teal)', fontSize: 11, fontWeight: 500 }} title="Wartość, do której przebieg dąży po długim czasie (t → ∞)">
+                    Składowa ustalona (t → ∞):{' '}
+                  </span>
                   <KatexMath tex={activeSig.steadyStateLatex} />
                 </div>
                 <div className="katex-scroll">
-                  <span style={{ color: 'var(--amber)', fontSize: 11, fontWeight: 500 }}>Przejściowa: </span>
+                  <span style={{ color: 'var(--amber)', fontSize: 11, fontWeight: 500 }} title="Część, która zanika z czasem do zera">
+                    Składowa przejściowa (zanikająca):{' '}
+                  </span>
                   <KatexMath tex={activeSig.transientLatex} />
                 </div>
               </div>
@@ -650,7 +900,7 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ store }) => {
                     });
                   }}
                 >
-                  <Plus size={12} /> Wstaw wykres na canvas
+                  <Plus size={12} /> Wstaw wykres czasowy
                 </button>
                 <button
                   type="button"

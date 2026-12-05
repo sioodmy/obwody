@@ -77,6 +77,18 @@ export const EdytorSchematowPage: React.FC<DocsPageProps> = ({
           i wraca do narzędzia Zaznacz. Przytrzymaj <Kbd>Shift</Kbd>, aby wstawiać kolejne kopie bez przełączania narzędzia.
         </li>
         <li>
+          <strong>Wstawianie w istniejący przewód:</strong> wybierz element i najedź na prosty odcinek
+          przewodu. Podgląd dopasuje obrót, a kliknięcie rozdzieli przewód i podłączy oba piny.
+          Możesz też kliknąć przewód PPM i wybrać „Wstaw”. Potrzebne są co najmniej 4 kratki
+          wolnego miejsca, bez odgałęzienia między pinami. Całą operację cofniesz jednym <Kbd>Ctrl+Z</Kbd>.
+        </li>
+        <li>
+          <strong>Szybki pomiar napięcia:</strong> zaznacz element i kliknij „Zmierz U” albo wybierz
+          „Podłącz woltomierz równolegle” z menu PPM. Edytor doda miernik razem z przewodami,
+          jeśli obok jest wolne miejsce. Amperomierz wstawiaj w przewód szeregowo;
+          idealny woltomierz wstawiony szeregowo przerywa gałąź.
+        </li>
+        <li>
           <strong>Obrót o 90°:</strong> przed postawieniem lub po zaznaczeniu naciśnij <Kbd>Tab</Kbd>, <Kbd>Q</Kbd> lub
           kliknij prawym przyciskiem myszy (PPM) podczas wstawiania.
         </li>

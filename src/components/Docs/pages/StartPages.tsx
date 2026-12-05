@@ -25,6 +25,11 @@ export const WprowadzeniePage: React.FC<DocsPageProps> = ({
 
   return (
     <div>
+      <div className="course-entry"><div><strong>Kurs egzaminacyjny z teorii obwodów</strong><p>Przejdź od pierwszego bilansu prądów do samodzielnego rozwiązania arkusza.</p></div>
+        <a className="docs-cta-btn" href="#/docs/kurs-podstawy">Rozpocznij kurs</a>
+        <a href="#/docs/mapa-pojec">Mapa pojęć i wykładów</a>
+        <a href="#/docs/kurs-egzamin">Egzamin próbny</a>
+      </div>
       <SectionHeading id="co-oblicza-obwody" pageId="wprowadzenie" onSelectSection={onSelectSection}>
         Co oblicza obwody
       </SectionHeading>

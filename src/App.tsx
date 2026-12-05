@@ -5,6 +5,7 @@ import { TopBar } from './components/TopBar';
 import { BottomBar } from './components/BottomBar';
 import { InspectorDrawer } from './components/Inspector/InspectorDrawer';
 import { PresetsModal } from './components/Inspector/PresetsModal';
+import { QuickHelpModal } from './components/Inspector/QuickHelpModal';
 import { DocsLayout } from './components/Docs/DocsLayout';
 import {
   buildDocsHash,
@@ -37,6 +38,7 @@ export const App: React.FC = () => {
   const store = useWorkspaceStore();
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [presetsOpen, setPresetsOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [route, setRoute] = useState<AppRoute>(() => readCurrentRoute());
 
   useEffect(() => {
@@ -68,6 +70,7 @@ export const App: React.FC = () => {
         window.location.hash = nextHash;
       }
       setPresetsOpen(false);
+      setHelpOpen(false);
       setRoute({ view: 'docs', pageId, sectionId });
     },
     []
@@ -111,8 +114,21 @@ export const App: React.FC = () => {
         store.redo();
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+        if (store.selection) {
+          e.preventDefault();
+          store.duplicateSelection();
+        }
+        return;
+      }
 
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      if (e.key === '?') {
+        e.preventDefault();
+        setHelpOpen((v) => !v);
+        return;
+      }
 
       const key = e.key.toLowerCase();
 
@@ -195,10 +211,16 @@ export const App: React.FC = () => {
 
   return (
     <div style={{ width: '100vw', height: '100vh', position: 'relative' }}>
-      <InfiniteCanvas store={store} svgRef={svgRef} />
+      <InfiniteCanvas
+        store={store}
+        svgRef={svgRef}
+        onOpenPresets={() => setPresetsOpen(true)}
+        onOpenHelp={() => setHelpOpen(true)}
+      />
       <TopBar
         store={store}
         onOpenPresets={() => setPresetsOpen(true)}
+        onOpenHelp={() => setHelpOpen(true)}
         onOpenDocs={() => navigateToDocs(DEFAULT_DOCS_PAGE)}
         onExportSvg={handleExportSvg}
       />
@@ -208,6 +230,17 @@ export const App: React.FC = () => {
         <PresetsModal
           store={store}
           onClose={() => setPresetsOpen(false)}
+          onOpenDocs={(pageId) => navigateToDocs(pageId ?? DEFAULT_DOCS_PAGE)}
+        />
+      )}
+      {helpOpen && (
+        <QuickHelpModal
+          store={store}
+          onClose={() => setHelpOpen(false)}
+          onOpenPresets={() => {
+            setHelpOpen(false);
+            setPresetsOpen(true);
+          }}
           onOpenDocs={(pageId) => navigateToDocs(pageId ?? DEFAULT_DOCS_PAGE)}
         />
       )}
