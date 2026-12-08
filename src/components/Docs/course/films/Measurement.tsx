@@ -1,6 +1,6 @@
 import type {ReactNode} from 'react';
 
-export type Experiment = 'load' | 'battery' | 'power' | 'resistor' | 'filter' | 'inductor' |
+export type Experiment = 'load' | 'ohm' | 'battery' | 'power' | 'resistor' | 'filter' | 'inductor' |
   'superposition' | 'transformer' | 'ports' | 'cascade' | 'cable' | 'compensation' | 'pulse';
 
 const wire='#93b9c9', blue='#78daee', amber='#ffcb75', ink='#f1eadb';
@@ -30,13 +30,13 @@ function Reading({text}:{text:string}) {
 function Flow({from,to,p}:{from:number;to:number;p:number}) {
   return <circle cx={from+(to-from)*(p%1)} cy={80} r="4" fill={blue}/>;
 }
-function Load({kind,p}:{kind:'load'|'battery'|'power'|'resistor';p:number}) {
-  const battery=kind==='battery', power=kind==='power', heating=kind==='resistor';
-  const voltage=power?12:heating?1:6;
-  const internal=battery?0.5:power?3:heating?0:2;
-  const amps=battery?2*p:power?12/(3+12*p):heating?1:1;
+function Load({kind,p}:{kind:'load'|'ohm'|'battery'|'power'|'resistor';p:number}) {
+  const battery=kind==='battery', power=kind==='power', heating=kind==='resistor', ohm=kind==='ohm';
+  const voltage=power?12:heating?1:ohm?9:6;
+  const internal=battery?0.5:power?3:(heating||ohm)?0:2;
+  const amps=battery?2*p:power?12/(3+12*p):ohm?3:1;
   const u=voltage-amps*internal;
-  const load=battery?(amps>0.001?fmt(u/amps)+' Ω':'∞'):power?fmt(12*p)+' Ω':heating?'1 Ω':'4 Ω';
+  const load=battery?(amps>0.001?fmt(u/amps)+' Ω':'∞'):power?fmt(12*p)+' Ω':heating?'1 Ω':ohm?'3 Ω':'4 Ω';
   return <>
     <Wire d="M118 216V80H414V216ZM414 80H554V216H414"/>
     <Source x={118} y={150}/><Label x={69} y={154}>{voltage} V</Label>
@@ -45,7 +45,7 @@ function Load({kind,p}:{kind:'load'|'battery'|'power'|'resistor';p:number}) {
     <Resistor x={414} y={150} vertical/><Label x={463} y={156}>{load}</Label>
     <Meter x={554} y={150}/><Label x={606} y={155} color={amber}>{fmt(u)} V</Label>
     <Flow from={146} to={197} p={p*3}/>
-    <Reading text={power?`Moc odbiornika   ${fmt(amps*u)} W`:heating?`Wydzielone ciepło   ${fmt(4*p)} J`:battery?'Pomiar napięcia pod obciążeniem':'Punkt pracy odbiornika'}/>
+    <Reading text={power?`Moc odbiornika   ${fmt(amps*u)} W`:heating?`Wydzielone ciepło   ${fmt(4*p)} J`:ohm?'Prawo Ohma:   I = 9 V / 3 Ω = 3 A':battery?'Pomiar napięcia pod obciążeniem':'Punkt pracy odbiornika'}/>
   </>;
 }
 
@@ -104,7 +104,16 @@ function TwoPorts({p,reverse,matched}:{p:number;reverse:boolean;matched:boolean}
     <Reading text={matched?'Pomiar fal przy dopasowanym drugim porcie':reverse?'I₂ = 1 A     I₁ = 0':'I₁ = 1 A     I₂ = 0'}/>
   </>;
 }
-function Parallel({p,compensate}:{p:number;compensate:boolean}) {
+function Parallel({p,compensate,stage=0}:{p:number;compensate:boolean;stage?:number}) {
+  const leftOn = stage !== 2;
+  const rightOn = stage !== 1;
+  const stepFrac = (p * (stage === 1 ? 3 : 2)) % 1;
+  const dotY = stage === 2 ? 218 - 138 * stepFrac : 80 + 138 * stepFrac;
+  const superReading = stage === 1
+    ? 'Tylko lewe źródło 3 A   →   3 A ↓'
+    : stage === 2
+      ? 'Tylko prawe źródło 1 A   →   1 A ↑'
+      : 'Oba źródła razem   →   3 − 1 = 2 A ↓';
   return <>
     <Wire d="M125 218V80H517V218ZM332 80v138"/>
     <Source x={125} y={151} current={!compensate} ac={compensate}/>
@@ -115,19 +124,25 @@ function Parallel({p,compensate}:{p:number;compensate:boolean}) {
       <Wire color={amber} d="M517 126v16m-18 0h36m-36 11h36m-18 0v19"/>
       <Label x={567} y={154}>C</Label><Reading text={`Moc bierna kondensatora   ${fmt(-4*p)} var`}/>
     </>:<>
+      <g opacity={leftOn ? 1 : 0.25}>
+        <Source x={125} y={151} current/>
+        <Label x={125} y={54} color={blue}>{leftOn ? '3 A' : 'rozwarte'}</Label>
+      </g>
       <Resistor x={332} y={152} vertical/><Label x={381} y={158}>1 Ω</Label>
-      <g transform="rotate(180 517 151)"><Source x={517} y={151} current/></g>
-      <Label x={125} y={54} color={blue}>3 A</Label><Label x={518} y={54} color={blue}>1 A</Label>
-      <circle cx={332} cy={80+138*((p*3)%1)} r="5" fill={amber}/>
-      <Reading text="Prąd przez opornik   2 A ↓"/>
+      <g opacity={rightOn ? 1 : 0.25}>
+        <g transform="rotate(180 517 151)"><Source x={517} y={151} current/></g>
+        <Label x={518} y={54} color={blue}>{rightOn ? '1 A' : 'rozwarte'}</Label>
+      </g>
+      <circle cx={332} cy={dotY} r="5" fill={stage === 2 ? '#ed97ab' : amber}/>
+      <Reading text={superReading}/>
     </>}
   </>;
 }
 export function Measurement({experiment,progress:p,stage=0}:{experiment:Experiment;progress:number;stage?:number}) {
   switch(experiment) {
-    case 'load': case 'battery': case 'power': case 'resistor': return <Load kind={experiment} p={p}/>;
+    case 'load': case 'ohm': case 'battery': case 'power': case 'resistor': return <Load kind={experiment} p={p}/>;
     case 'filter': case 'inductor': case 'pulse': return <Reactive kind={experiment} p={p}/>;
-    case 'superposition': case 'compensation': return <Parallel p={p} compensate={experiment==='compensation'}/>;
+    case 'superposition': case 'compensation': return <Parallel p={p} compensate={experiment==='compensation'} stage={stage}/>;
     case 'transformer': return <Transformer p={p}/>;
     case 'ports': return <TwoPorts reverse={stage===1} matched={stage===2} p={p}/>;
     case 'cascade': return <>

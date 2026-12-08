@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Gamepad2, Pause, Play, RotateCcw, Volume2, VolumeX, X } from 'lucide-react';
+import { KatexMath } from '../../../common/KatexMath';
 import type { Topic } from '../lessons';
 import { films } from './storyboards';
 import { FilmDrawing } from './FilmDrawing';
@@ -30,7 +31,10 @@ export function LessonFilm({topic, onClose}:{topic:Topic;onClose:()=>void}) {
   const start=index===0?0:ends[index-1].at(-1)!;
   const stop=ends[index].at(-1)!;
   const local=Math.max(0,time-start);
-  const progress=Math.min(1,local/(stop-start));
+  const sceneSpan=Math.max(0.1,stop-start);
+  const settle=index<shots.length-1?Math.min(0.65,sceneSpan*0.15):Math.min(0.45,sceneSpan*0.12);
+  const progress=Math.min(1,local/Math.max(0.2,sceneSpan-settle));
+  const eqReveal=Math.min(1,Math.max(0,local*1.4));
   const shot=shots[index];
   const lines=shot.caption.split(/(?<=[.!?])\s+/u);
   const next=ends[index].findIndex(end=>time<end);
@@ -105,17 +109,14 @@ export function LessonFilm({topic, onClose}:{topic:Topic;onClose:()=>void}) {
       <div className="film-panes">
       <div className="film-stage" onClick={toggle}>
         <div className="film-grid" aria-hidden="true"/>
+        <div className="film-step">Scena {index+1} z {shots.length}{shot.title ? ' · ' + shot.title : ''}</div>
         {blend<1 && <div className="film-frame" aria-hidden="true" style={{opacity:1-blend,transform:`translateY(${-9*blend}px)`}}>
-          <FilmDrawing drawing={shots[index-1].drawing} progress={1}/><div className="film-equation">{shots[index-1].equation}</div>
+          <FilmDrawing drawing={shots[index-1].drawing} progress={1}/><div className="film-equation"><KatexMath tex={shots[index-1].equation}/></div>
         </div>}
         <div className="film-frame" style={{opacity:blend,transform:`translateY(${9*(1-blend)}px)`}}>
           <FilmDrawing drawing={shot.drawing} progress={progress}/>
-          <div className="film-equation" aria-label={shot.equation}>
-            {shot.equation.split(/(\s+)/).map((token,i)=>{
-              const reveal=Math.min(1,Math.max(0,local*1.6-i*0.055));
-              return <span key={i} aria-hidden="true" style={{display:token.trim()?'inline-block':undefined,
-                opacity:0.25+0.75*reveal,transform:`translateY(${5*(1-reveal)}px)`}}>{token}</span>;
-            })}
+          <div className="film-equation" key={index} style={{opacity:0.25+0.75*eqReveal,transform:`translateY(${5*(1-eqReveal)}px)`}}>
+            <KatexMath tex={shot.equation}/>
           </div>
         </div>
       </div>

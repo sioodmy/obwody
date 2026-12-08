@@ -112,12 +112,15 @@ describe('Documentation routes, SSR rendering & interactive demos', () => {
 describe('Zapis matematyczny w kursie', () => {
   it('zamienia podkreślnik i daszek na indeksy', () => {
     const html = renderToString(React.createElement(CourseText, {
-      text: 'E_Th = 12 V, U_AB oraz Z_{obc}, x^2',
+      text: 'E_Th = 12 V, U_AB oraz Z_{obc}, x^2, I_k^*, u_C(0^-), Z_g^*',
     }));
     expect(html).toContain('E<sub>Th</sub>');
     expect(html).toContain('U<sub>AB</sub>');
     expect(html).toContain('Z<sub>obc</sub>');
     expect(html).toContain('x<sup>2</sup>');
+    expect(html).toContain('I<sub>k</sub><sup>*</sup>');
+    expect(html).toContain('u<sub>C</sub>(0<sup>-</sup>)');
+    expect(html).toContain('Z<sub>g</sub><sup>*</sup>');
   });
 
   it('renderuje zadania w .course-worked bez surowych oznaczeń', () => {
@@ -131,6 +134,56 @@ describe('Zapis matematyczny w kursie', () => {
     const worked = html.match(/<div class="course-worked">[\s\S]*?<\/div>/g) ?? [];
     expect(worked.length).toBeGreaterThan(0);
     expect(worked.join('')).not.toMatch(/_[A-Za-z]/);
+  });
+
+  it('każdy temat ma metaforę, opis wzoru i kroki bez em dashy oraz renderuje zagadnienie wstępne', () => {
+    for (const chapter of chapters) {
+      for (const topic of chapter.topics) {
+        expect(topic.metaphor.trim().length, topic.id).toBeGreaterThan(20);
+        expect(topic.text.length, topic.id).toBeGreaterThanOrEqual(3);
+        expect(topic.formulaNotes.length, topic.id).toBeGreaterThanOrEqual(2);
+        expect(topic.problem.trim().length, topic.id).toBeGreaterThan(10);
+        expect(topic.steps.length, topic.id).toBeGreaterThanOrEqual(2);
+        const serialized = JSON.stringify(topic);
+        expect(serialized, topic.id).not.toContain('—');
+      }
+    }
+    const basics = chapters.find(c => c.id === 'kurs-podstawy')!;
+    expect(basics.topics[0].id).toBe('wstep-obwod');
+    const html = renderToString(React.createElement(CoursePage, {
+      chapter: basics,
+      onSelectSection: () => {},
+    }));
+    expect(html).toContain('id="wstep-obwod"');
+    expect(html).toContain('course-metaphor');
+    expect(html).toContain('course-formula-notes');
+    expect(html).toContain('course-tip');
+    expect(html).not.toContain('—');
+    const blocks = html.match(/<div class="course-(?:metaphor|formula-notes|tip|worked)">[\s\S]*?<\/div>/g) ?? [];
+    expect(blocks.length).toBeGreaterThan(0);
+    expect(blocks.join('')).not.toMatch(/_[A-Za-z]/);
+    expect(html).not.toMatch(/<figcaption>[^<]*_[A-Za-z]/);
+  });
+
+  it('nie zostawia surowych podkreślników w widocznym tekście StartPages ani etykietach SVG w Labs', () => {
+    for (const id of ['wprowadzenie', 'kurs-widmo'] as const) {
+      const pageHtml = renderToString(
+        React.createElement(DocsLayout, {
+          pageId: id,
+          sectionId: null,
+          theme: 'light',
+          onToggleTheme: () => {},
+          onNavigateDocs: () => {},
+          onBackToApp: () => {},
+          onOpenPreset: () => {},
+        })
+      );
+      const visibleText = pageHtml
+        .replace(/<code>[\s\S]*?<\/code>/g, '')
+        .replace(/<annotation[\s\S]*?<\/annotation>/g, '')
+        .replace(/<[^>]+>/g, ' ');
+      expect(visibleText, id).not.toMatch(/\b[A-Za-z]_[A-Za-z0-9]/);
+    }
   });
 });
 

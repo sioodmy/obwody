@@ -25,7 +25,7 @@ export const WprowadzeniePage: React.FC<DocsPageProps> = ({
 
   return (
     <div>
-      <div className="course-entry"><div><strong>Kurs egzaminacyjny z teorii obwodów</strong><p>Przejdź od pierwszego bilansu prądów do samodzielnego rozwiązania arkusza.</p></div>
+      <div className="course-entry"><div><strong>Kurs egzaminacyjny z teorii obwodów</strong><p>Zacznij zupełnie od zera: tłumaczymy każde pojęcie na codziennych porównaniach, z animacjami z lektorem i zadaniami krok po kroku aż po egzamin próbny.</p></div>
         <a className="docs-cta-btn" href="#/docs/kurs-podstawy">Rozpocznij kurs</a>
         <a href="#/docs/mapa-pojec">Mapa pojęć</a>
         <a href="#/docs/kurs-egzamin">Egzamin próbny</a>
@@ -58,7 +58,7 @@ export const WprowadzeniePage: React.FC<DocsPageProps> = ({
         >
           <div className="docs-card-title">Dwójnik A-B, MNW i MPO</div>
           <div className="docs-card-desc">
-            Równoważnik Thévenina/Nortona, symboliczne Z_AB(R) i Z_AB(s), dopasowanie mocy P_max oraz gotowe macierze MNW i MPO.
+            Równoważnik Thévenina/Nortona, symboliczne Z<sub>AB</sub>(R) i Z<sub>AB</sub>(s), dopasowanie mocy P<sub>max</sub> oraz gotowe macierze MNW i MPO.
           </div>
         </button>
 
@@ -69,7 +69,7 @@ export const WprowadzeniePage: React.FC<DocsPageProps> = ({
         >
           <div className="docs-card-title">Stany nieustalone Laplace’a</div>
           <div className="docs-card-desc">
-            Warunki początkowe w t = 0-, modele w dziedzinie s, rozkład na ułamki proste, odpowiedź t &gt;= 0 oraz impulsy Diraca.
+            Warunki początkowe w t = 0<sup>−</sup>, modele w dziedzinie s, rozkład na ułamki proste, odpowiedź t ≥ 0 oraz impulsy Diraca.
           </div>
         </button>
 
@@ -131,15 +131,15 @@ export const WprowadzeniePage: React.FC<DocsPageProps> = ({
         <li>
           <strong>Symbole i strzałki (IEC / polska konwencja):</strong> rezystor ma kształt prostokąta,
           źródło napięciowe to okrąg ze strzałką od minusa (pin 0) do plusa (pin 1), a źródło prądowe to
-          dwa współśrodkowe okręgi.
+          dwa współśrodkowe okręgi (podstawy symboli tłumaczy lekcja <a href="#/docs/kurs-podstawy#wstep-obwod" className="docs-link">Zaczynamy od zera</a>).
         </li>
         <li>
           <strong>Wskazy w konwencji RMS:</strong> dla wymuszenia sinusoidalnego <code>U_m * sin(ωt + φ)</code> wartość
-          wskazu wynosi <code>(U_m / sqrt(2)) * e^(jφ)</code>, gdzie odniesieniem jest funkcja sinus.
+          wskazu wynosi <code>(U_m / sqrt(2)) * e^(jφ)</code>, gdzie odniesieniem jest funkcja sinus. Dzielenie przez <code>sqrt(2)</code> daje wartość skuteczną odpowiadającą prądowi stałemu o tej samej mocy grzania (<a href="#/docs/kurs-ac#wskazy" className="docs-link">zobacz lekcję o wskazach</a>).
         </li>
         <li>
           <strong>Znakowanie odbiorników:</strong> na każdym elemencie pasywnym prąd dodatni płynie od pinu 0
-          do pinu 1, a napięcie wynosi <code>U = V(pin 0) - V(pin 1)</code>.
+          do pinu 1, a napięcie wynosi <code>U = V(pin 0) - V(pin 1)</code> (tzw. konwencja odbiornikowa, dzięki której dodatnia moc <code>P &gt; 0</code> oznacza pobieranie energii; zobacz <a href="#/docs/kurs-podstawy#ladunek" className="docs-link">lekcję o strzałkowaniu</a>).
         </li>
         <li>
           <strong>Automatyczny zapis:</strong> bieżący arkusz zapisuje się automatycznie z opóźnieniem 350 ms

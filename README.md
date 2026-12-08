@@ -4,16 +4,29 @@ Minimalistyczny canvas do zadań ze **Wstępu do Teorii Obwodów** — połącze
 
 ## Uruchomienie (Nix)
 
+Projekt ma flake z dev shellem (Node 24); działa też klasyczny `nix-shell`.
+
 ```bash
-nix-shell --run "npm install"
-nix-shell --run "npm run dev"
+nix develop          # domyślny shell (akceptuje też `nix develop .`)
+# lub: nix-shell
+
+npm install
+npm run dev
+```
+
+Dodatkowy shell do renderowania narracji lekcji (Python, FFmpeg, Piper):
+
+```bash
+nix develop .#audio
+# piper-tts nie jest w nixpkgs — raz na repo:
+python3 -m venv .venv && .venv/bin/pip install piper-tts
 ```
 
 ## Testy i budowanie statyczne
 
 ```bash
-nix-shell --run "npm test"
-nix-shell --run "npm run build"
+nix develop --command npm test
+nix develop --command npm run build
 ```
 
 Zbudowany katalog `dist/` jest w 100% statyczny (`base: './'`), gotowy do darmowego hostingu:

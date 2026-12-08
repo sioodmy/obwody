@@ -1,4 +1,5 @@
 import React from 'react';
+import { KatexMath } from '../../common/KatexMath';
 import { Callout, CodeBlock, Kbd, SectionHeading } from '../DocsPrimitives';
 import { LiveAnalysisDemo } from '../demos/LiveAnalysisDemo';
 import type { DocsPageProps } from './StartPages';
@@ -14,8 +15,7 @@ export const MetodyAnalizyPage: React.FC<DocsPageProps> = ({
         Dwójnik A-B i dopasowanie mocy
       </SectionHeading>
       <p>
-        Zakładka <strong>Dwójnik A-B</strong> analizuje dowolny obwód widziany od strony pary zacisków
-        pomiarowych <code>A</code> i <code>B</code>. Aby ją uruchomić, wstaw dwa zaciski narzędziem <Kbd>A</Kbd>
+        Zakładka <strong>Dwójnik A-B</strong> zamienia dowolnie skomplikowaną sieć widzianą między dwoma zaciskami <code>A</code> i <code>B</code> w prosty dwuelementowy model (źródło plus jeden opór lub impedancja – szerzej wyjaśniamy to w <a href="#/docs/kurs-sieci#zrodla" className="docs-link">lekcji o źródłach zastępczych</a>). Aby uruchomić tę analizę, wstaw dwa zaciski narzędziem <Kbd>A</Kbd>
         (pierwsze dwa otrzymują automatycznie role <code>A</code> i <code>B</code>).
       </p>
       <ul>
@@ -29,9 +29,9 @@ export const MetodyAnalizyPage: React.FC<DocsPageProps> = ({
           wraz z opisem kolejnych redukcji szeregowych i równoległych krok po kroku.
         </li>
         <li>
-          <strong>Dopasowanie na maksymalną moc czynną:</strong> gdy <code>Re(Z_g) &gt; 0</code> i <code>E_g != 0</code>,
-          wyznaczana jest optymalna impedancja obciążenia <code>Z_0 = Z_g*</code>, moc dysponowana
-          <code>P_dys = |E_g|^2 / (4 * Re(Z_g))</code> oraz konkretne wartości elementów w gałęzi szeregowej i równoległej.
+          <strong>Dopasowanie na maksymalną moc czynną:</strong> gdy <KatexMath tex={String.raw`\mathrm{Re}(Z_g) > 0`} /> i <KatexMath tex={String.raw`\underline{E}_g \neq 0`} />,
+          wyznaczana jest optymalna impedancja obciążenia <KatexMath tex={String.raw`Z_0 = Z_g^*`} />, moc dysponowana{' '}
+          <KatexMath tex={String.raw`P_{\text{dys}} = \frac{|E_g|^2}{4\,\mathrm{Re}(Z_g)}`} /> oraz konkretne wartości elementów w gałęzi szeregowej i równoległej.
         </li>
       </ul>
 
@@ -55,22 +55,17 @@ export const MetodyAnalizyPage: React.FC<DocsPageProps> = ({
         Metody MNW, MPO i Superpozycja
       </SectionHeading>
       <p>
-        Zakładka <strong>MNW / MPO</strong> na dolnym pasku generuje kompletny zapis równań klasycznych metod analizy obwodów:
+        Zakładka <strong>MNW / MPO</strong> na dolnym pasku zamienia dowolny złożony schemat w czytelny układ równań krok po kroku – zamiast liczyć wszystko na piechotę, możesz od razu zobaczyć, skąd biorą się równania:
       </p>
       <ul>
         <li>
-          <strong>MNW (Metoda Napięć Węzłowych):</strong> wskazuje węzeł odniesienia (<code>0 V</code>),
-          układa równania bilansu prądów w postaci symbolicznej i liczbowej, buduje układ macierzowy
-          <code>Y * V = I</code> oraz wypisuje wyliczone potencjały węzłów.
+          <strong>MNW (Metoda Napięć Węzłowych):</strong> wyznacza „wysokości” (potencjały) węzłów względem wybranej masy <code>0 V</code>, układa bilanse prądów i rozwiązuje macierz <code>Y * V = I</code> (<a href="#/docs/kurs-metody#mnw" className="docs-link">wyjaśnienie w kursie</a>).
         </li>
         <li>
-          <strong>MPO (Metoda Prądów Oczkowych):</strong> automatycznie wykrywa niezależne oczka planarne obwodu,
-          zapisuje równania oczkowe wraz z mapowaniem prądów gałęziowych na prądy oczkowe. Najechanie na wiersz oczka
-          w panelu podświetla odpowiadające mu gałęzie bezpośrednio na schemacie.
+          <strong>MPO (Metoda Prądów Oczkowych):</strong> znajduje zamknięte pętle (oczka) i liczy krążące w nich prądy, co ułatwia obsługę wielu źródeł napięciowych. Najechanie na wiersz oczka w panelu podświetla odpowiadające mu gałęzie na schemacie (<a href="#/docs/kurs-metody#mpo" className="docs-link">wyjaśnienie w kursie</a>).
         </li>
         <li>
-          <strong>Superpozycja:</strong> rozbija odpowiedź obwodu na wkład każdego źródła niezależnego osobno
-          (przy zwartych pozostałych źródłach napięciowych i rozwartych źródłach prądowych) oraz sumuje składowe.
+          <strong>Superpozycja:</strong> bada osobno wpływ każdego źródła niezależnego (pozostałe źródła napięciowe są zwarte, a prądowe rozwarte) i sumuje wyniki (<a href="#/docs/kurs-metody#superpozycja" className="docs-link">wyjaśnienie w kursie</a>).
         </li>
       </ul>
 
@@ -94,7 +89,7 @@ export const LaplacePage: React.FC<DocsPageProps> = ({
         Kiedy uruchamia się analiza Laplace’a
       </SectionHeading>
       <p>
-        Tryb operatorowy dla stanów nieustalonych (<code>t &gt;= 0</code>) aktywuje się automatycznie w dowolnym z poniższych przypadków:
+        Stany nieustalone opisują to, co dzieje się w pierwszych chwilach po przełączeniu wyłącznika – gdy kondensatory i cewki stopniowo przechodzą ze starego stanu do nowego (podstawy tłumaczą lekcje <a href="#/docs/kurs-komutacja#pamiec" className="docs-link">o pamięci elementów</a> i <a href="#/docs/kurs-komutacja#operator" className="docs-link">o modelach operatorowych</a>). Tryb dla <code>t &gt;= 0</code> włącza się automatycznie w dowolnym z poniższych przypadków:
       </p>
       <ul>
         <li>Co najmniej jeden klucz SPST lub SPDT ma tryb komutacji w chwili <code>t = 0</code> (np. <code>close_at_t0</code>, <code>open_at_t0</code>, <code>1_to_2_at_t0</code>).</li>

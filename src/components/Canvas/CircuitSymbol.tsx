@@ -34,6 +34,8 @@ interface CircuitSymbolProps {
   onDoubleClickEdit?: (e: React.MouseEvent) => void;
   onContextMenu?: (e: React.MouseEvent) => void;
   ghost?: boolean;
+  /** Radius of the invisible pin hit target (larger on touch screens). */
+  pinHitRadius?: number;
 }
 
 function formatLiveReading(br: BranchResult | undefined, mode: 'dc' | 'ac' | 'multi_freq', kind: string): string {
@@ -72,6 +74,7 @@ export const CircuitSymbol: React.FC<CircuitSymbolProps> = React.memo(
     onDoubleClickEdit,
     onContextMenu,
     ghost = false,
+    pinHitRadius = 8,
   }) => {
     const stroke = selected
       ? 'var(--accent)'
@@ -520,7 +523,7 @@ export const CircuitSymbol: React.FC<CircuitSymbolProps> = React.memo(
                     onPinPointerDown?.(p.index, e);
                   }}
                 >
-                  <circle r={8} fill="transparent" />
+                  <circle r={pinHitRadius} fill="transparent" />
                   {showPinDot && (
                     <circle
                       r={wiringMode ? 3.8 : 3.2}

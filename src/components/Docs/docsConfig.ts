@@ -277,7 +277,7 @@ export const DOCS_SEARCH_ITEMS: DocsSearchItem[] = [
   })),
   ...chapters.flatMap(c => c.topics.map(t => ({
     id: c.id + '-' + t.id, pageId: c.id, sectionId: t.id, title: t.title,
-    category: 'Lekcja', snippet: t.text[0], keywords: t.text.join(' '),
+    category: 'Lekcja', snippet: t.metaphor, keywords: [t.metaphor, ...t.text, ...t.formulaNotes, t.tip ?? ''].join(' '),
   }))),
   // Pages
   {

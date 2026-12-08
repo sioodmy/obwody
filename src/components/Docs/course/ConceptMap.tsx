@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } fro
 import { Move, RotateCcw } from 'lucide-react';
 import { SectionHeading } from '../DocsPrimitives';
 import { buildDocsHash } from '../docsRoute';
+import { CourseText } from './CourseText';
 import { connections, mapNodes, topicIndex, type MapId } from './conceptGraph';
 
 const WIDTH = 900;
@@ -148,7 +149,7 @@ export function ConceptMap({ onSelectSection }: { onSelectSection: (id: string) 
     </div>
     <section className="concept-detail" aria-live="polite">
       <h3><TopicLink id={selected}/></h3>
-      <ul>{links.map(([a, b, reason]) => <li key={a + b}>{reason} <TopicLink id={a === selected ? b : a}/></li>)}</ul>
+      <ul>{links.map(([a, b, reason]) => <li key={a + b}><CourseText text={reason} /> <TopicLink id={a === selected ? b : a}/></li>)}</ul>
     </section>
   </>;
 }

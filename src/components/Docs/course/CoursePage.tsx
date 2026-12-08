@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, BookOpen, FlaskConical, PlayCircle, RotateCcw } from 'lucide-react';
+import { AlertTriangle, ArrowRight, BookOpen, FlaskConical, Lightbulb, PlayCircle, RotateCcw } from 'lucide-react';
 import { KatexMath } from '../../common/KatexMath';
 import { SectionHeading } from '../DocsPrimitives';
 import { buildDocsHash } from '../docsRoute';
@@ -115,6 +115,7 @@ export function CoursePage({ chapter, onSelectSection }: { chapter: Chapter } & 
     {chapter.topics.map(topic => <section key={topic.id}>
       <SectionHeading id={topic.id} pageId={chapter.id} onSelectSection={onSelectSection}>{topic.title}</SectionHeading>
       <button className="course-film-launch" type="button" aria-haspopup="dialog" aria-label={'Obejrzyj animację: '+topic.title} onClick={() => setFilm(topic)}><PlayCircle size={16}/> Obejrzyj animację</button>
+      {topic.id === 'wstep-obwod' && <Figure kind="hydraulic" />}
       {(topic.id === 'wrota' || topic.id === 'macierze') && <Figure kind="ports" />}
       {topic.id === 'rlgc' && <Figure kind="line-cell" />}
       {topic.id === 'mostek' && <Figure kind="bridge" />}
@@ -123,8 +124,14 @@ export function CoursePage({ chapter, onSelectSection }: { chapter: Chapter } & 
       {topic.id === 'zrodla' && <Figure kind="sources" />}
       {topic.id === 'ladunek' && <Figure kind="arrows" />}
       {topic.id === 'gwiazda' && <Figure kind="star" />}
+      <div className="course-metaphor"><h3><Lightbulb size={16}/> Wyobraź to sobie</h3><p><CourseText text={topic.metaphor} /></p></div>
       {topic.text.map(p => <p key={p}><CourseText text={p} /></p>)}
       <div className="course-formula"><KatexMath tex={topic.formula} displayMode /></div>
+      <div className="course-formula-notes">
+        <strong>Jak czytać ten wzór?</strong>
+        <ul>{topic.formulaNotes.map(note => <li key={note}><CourseText text={note} /></li>)}</ul>
+      </div>
+      {topic.tip && <div className="course-tip"><strong><AlertTriangle size={15}/> Na co uważać</strong><p><CourseText text={topic.tip} /></p></div>}
       {topic.id === 'impedancja' && <Figure kind="ac" />}
       {topic.id === 'mnw' && <Figure kind="node" />}
       {topic.id === 'mpo' && <Figure kind="meshes" />}

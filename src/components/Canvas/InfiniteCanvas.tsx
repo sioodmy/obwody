@@ -41,8 +41,14 @@ import { buildNetlist } from '../../engine/circuit/netlist';
 import { solveCircuitAtOmega } from '../../engine/circuit/mna';
 import { computeMultiFreqRms, findCircuitProbeTarget } from '../../engine/circuit/probe';
 import { findWireInsertion, findParallelVoltmeter } from '../../engine/circuit/insertion';
+import { useCoarsePointer } from '../../hooks/useMediaQuery';
 
 const WELCOME_TIP_KEY = 'obwody_welcome_tip_dismissed_v1';
+
+/** Finger movement (px) tolerated before a touch counts as a drag instead of a tap. */
+const TOUCH_SLOP = 8;
+/** Hold duration (ms) that opens the context menu on touch screens. */
+const LONG_PRESS_MS = 500;
 
 function isPointOnWireSegment(
   px: number,
@@ -134,6 +140,23 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const { doc, tool, selection, simResult, laplaceResult, worksheetResult, methodsResult, diagnostics } = store;
   const vp = doc.viewport;
+  const vpRef = useRef(vp);
+  vpRef.current = vp;
+  const isCoarse = useCoarsePointer();
+
+  // Touch gesture bookkeeping (pinch-zoom, long-press, tap-vs-drag)
+  const touchPointsRef = useRef(new Map<number, { x: number; y: number }>());
+  const pinchRef = useRef<{
+    startDist: number;
+    startMid: { x: number; y: number };
+    startVp: { x: number; y: number; zoom: number };
+  } | null>(null);
+  /** True from the moment a multi-touch / long-press gesture starts until every finger is lifted. */
+  const gestureBlockedRef = useRef(false);
+  /** Incremented whenever a gesture "takes over" so pending taps know they were cancelled. */
+  const gestureIdRef = useRef(0);
+  const lastPointerTypeRef = useRef<string>('mouse');
+  const longPressRef = useRef<{ timer: number; x: number; y: number } | null>(null);
 
   const [mouseWorld, setMouseWorld] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [mouseClient, setMouseClient] = useState<{ x: number; y: number } | null>(null);
@@ -381,30 +404,168 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
     [store]
   );
 
+  /**
+   * Drag the viewport with the pointer that triggered `e`.
+   * For touch, movement within TOUCH_SLOP counts as a tap and fires `onTap` on release
+   * (used to place elements with a finger without fighting one-finger panning).
+   */
   const startPan = useCallback(
-    (e: React.PointerEvent) => {
+    (e: React.PointerEvent, onTap?: () => void) => {
+      const pointerId = e.pointerId;
+      const isTouch = e.pointerType === 'touch';
+      const slop = isTouch ? TOUCH_SLOP : 0;
       const startX = e.clientX;
       const startY = e.clientY;
       const initVpX = vp.x;
       const initVpY = vp.y;
+      const gestureId = gestureIdRef.current;
+      let moved = false;
       setIsDragging(true);
       const onMove = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId || gestureBlockedRef.current) return;
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        if (!moved) {
+          if (Math.hypot(dx, dy) <= slop) return;
+          moved = true;
+          if (isTouch) setMouseClient(null);
+        }
         store.setViewport((prev) => ({
           ...prev,
-          x: initVpX + (ev.clientX - startX),
-          y: initVpY + (ev.clientY - startY),
+          x: initVpX + dx,
+          y: initVpY + dy,
         }));
       };
-      const onUp = () => {
+      const onUp = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId) return;
         setIsDragging(false);
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        if (onTap && ev.type === 'pointerup' && !moved && gestureIdRef.current === gestureId) {
+          onTap();
+        }
       };
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
     },
     [vp.x, vp.y, store]
   );
+
+  const cancelLongPress = useCallback(() => {
+    if (longPressRef.current) {
+      window.clearTimeout(longPressRef.current.timer);
+      longPressRef.current = null;
+    }
+  }, []);
+
+  // Native touch gestures: two-finger pinch zoom/pan + long-press context menu.
+  // Registered as capture listeners so they run before React's pointer handlers.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const pts = touchPointsRef.current;
+
+    const firstTwo = () => {
+      const it = pts.values();
+      return [it.next().value!, it.next().value!] as const;
+    };
+
+    const onDown = (e: PointerEvent) => {
+      lastPointerTypeRef.current = e.pointerType;
+      if (e.pointerType !== 'touch') return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (pts.size === 1) {
+        // Ignore long-press on form controls / editable blocks so text selection keeps working
+        const target = e.target as Element | null;
+        if (target?.closest('input, textarea, select, button, [contenteditable="true"], .math-block, .plot-block, .note-block')) {
+          return;
+        }
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const timer = window.setTimeout(() => {
+          longPressRef.current = null;
+          if (pts.size !== 1) return;
+          gestureBlockedRef.current = true;
+          gestureIdRef.current += 1;
+          target?.dispatchEvent(
+            new MouseEvent('contextmenu', {
+              bubbles: true,
+              cancelable: true,
+              clientX: startX,
+              clientY: startY,
+              button: 2,
+            })
+          );
+          try {
+            navigator.vibrate?.(12);
+          } catch {
+            // ignore
+          }
+        }, LONG_PRESS_MS);
+        longPressRef.current = { timer, x: startX, y: startY };
+      } else if (pts.size === 2) {
+        cancelLongPress();
+        gestureBlockedRef.current = true;
+        gestureIdRef.current += 1;
+        const [a, b] = firstTwo();
+        pinchRef.current = {
+          startDist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+          startMid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+          startVp: { ...vpRef.current },
+        };
+      }
+    };
+
+    const onMove = (e: PointerEvent) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const lp = longPressRef.current;
+      if (lp && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > TOUCH_SLOP) cancelLongPress();
+
+      const pinch = pinchRef.current;
+      if (!pinch || pts.size < 2) return;
+      const [a, b] = firstTwo();
+      const rect = el.getBoundingClientRect();
+      const dist = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const { startVp, startMid, startDist } = pinch;
+      const zoom = Math.min(3, Math.max(0.3, startVp.zoom * (dist / startDist)));
+      // Keep the world point that was under the initial finger midpoint under the current midpoint
+      const wx = (startMid.x - rect.left - startVp.x) / startVp.zoom;
+      const wy = (startMid.y - rect.top - startVp.y) / startVp.zoom;
+      store.setViewport({
+        zoom,
+        x: mid.x - rect.left - wx * zoom,
+        y: mid.y - rect.top - wy * zoom,
+      });
+    };
+
+    const onUp = (e: PointerEvent) => {
+      if (!pts.delete(e.pointerId)) return;
+      cancelLongPress();
+      if (pts.size < 2) pinchRef.current = null;
+      if (pts.size === 0) gestureBlockedRef.current = false;
+    };
+
+    el.addEventListener('pointerdown', onDown, { capture: true });
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      el.removeEventListener('pointerdown', onDown, { capture: true });
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      cancelLongPress();
+    };
+  }, [store, cancelLongPress]);
+
+  /** A second finger landed: ignore it here, the pinch gesture handles it. */
+  const isExtraTouch = (e: React.PointerEvent) =>
+    e.pointerType === 'touch' && touchPointsRef.current.size > 1;
 
   // Build orthogonal preview points from draftWire + current mouse grid
   const computeWirePreviewPoints = useCallback(
@@ -419,8 +580,82 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
     [wireBendHorizontalFirst]
   );
 
+  /** Wire / component / block placement at a screen point. Returns true when the active tool consumed it. */
+  const performToolAction = (clientX: number, clientY: number, shiftKey: boolean): boolean => {
+    const wPt = clientToWorld(clientX, clientY);
+    const gx = snapGrid(wPt.x);
+    const gy = snapGrid(wPt.y);
+
+    // Finish or extend active wire (supports snapping to pins AND mid-segments of existing wires!)
+    if (tool === 'wire' || draftWire) {
+      if (!draftWire) {
+        setDraftWire([{ x: gx, y: gy }]);
+      } else {
+        const full = computeWirePreviewPoints(draftWire, gx, gy);
+        const key = `${gx},${gy}`;
+        const hitPin = allPins.has(key);
+        const hitExistingWire = isPointOnAnyWire(gx, gy);
+        if (
+          hitPin ||
+          hitExistingWire ||
+          (gx === draftWire[draftWire.length - 1].x && gy === draftWire[draftWire.length - 1].y)
+        ) {
+          store.addWire(full);
+          setDraftWire(null);
+        } else {
+          setDraftWire(full);
+        }
+      }
+      return true;
+    }
+
+    // Place circuit component (auto-return to Select unless Shift is held — beginner-friendly!)
+    if (COMPONENT_TOOLS.has(tool)) {
+      const target = findWireInsertion(doc.circuit, tool as ComponentKind, wPt, placementRotation, Math.max(10, 8 / vp.zoom));
+      if (target?.blockedReason) return true;
+      store.addComponent(tool as ComponentKind, target?.x ?? gx, target?.y ?? gy,
+        target?.rotation ?? placementRotation, target?.wireId);
+      if (!shiftKey) {
+        store.setTool('select');
+      }
+      return true;
+    }
+
+    // Place Math block
+    if (tool === 'math') {
+      store.addMathBlock(wPt.x, wPt.y - 12, '');
+      store.setTool('select');
+      return true;
+    }
+
+    // Place Plot block
+    if (tool === 'plot') {
+      store.addPlotBlock(wPt.x, wPt.y);
+      store.setTool('select');
+      return true;
+    }
+
+    // Place Note block
+    if (tool === 'note') {
+      store.addNoteBlock(wPt.x, wPt.y - 10, '');
+      store.setTool('select');
+      return true;
+    }
+
+    return false;
+  };
+
   const handleCanvasPointerDown = (e: React.PointerEvent) => {
     if (contextMenu) setContextMenu(null);
+    if (isExtraTouch(e)) return;
+
+    const isTouch = e.pointerType === 'touch';
+    if (isTouch) {
+      // No hover on touch screens: the tap position drives previews & the live probe
+      setMouseWorld(clientToWorld(e.clientX, e.clientY));
+      setMouseClient({ x: e.clientX, y: e.clientY });
+      setPointerOverOverlay(false);
+    }
 
     // Middle click or spacebar or pan tool -> pan
     if (e.button === 1 || spaceDown || tool === 'pan') {
@@ -445,65 +680,20 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
 
     if (e.button !== 0) return;
 
-    const wPt = clientToWorld(e.clientX, e.clientY);
-    const gx = snapGrid(wPt.x);
-    const gy = snapGrid(wPt.y);
+    const toolActive =
+      tool === 'wire' || Boolean(draftWire) || COMPONENT_TOOLS.has(tool) ||
+      tool === 'math' || tool === 'plot' || tool === 'note';
 
-    // Finish or extend active wire (supports snapping to pins AND mid-segments of existing wires!)
-    if (tool === 'wire' || draftWire) {
-      if (!draftWire) {
-        setDraftWire([{ x: gx, y: gy }]);
-      } else {
-        const full = computeWirePreviewPoints(draftWire, gx, gy);
-        const key = `${gx},${gy}`;
-        const hitPin = allPins.has(key);
-        const hitExistingWire = isPointOnAnyWire(gx, gy);
-        if (
-          hitPin ||
-          hitExistingWire ||
-          (gx === draftWire[draftWire.length - 1].x && gy === draftWire[draftWire.length - 1].y)
-        ) {
-          store.addWire(full);
-          setDraftWire(null);
-        } else {
-          setDraftWire(full);
-        }
-      }
+    // Touch: a one-finger drag pans, a clean tap places — so the board stays navigable with any tool
+    if (isTouch && toolActive) {
+      const { clientX, clientY, shiftKey } = e;
+      startPan(e, () => {
+        performToolAction(clientX, clientY, shiftKey);
+      });
       return;
     }
 
-    // Place circuit component (auto-return to Select unless Shift is held — beginner-friendly!)
-    if (COMPONENT_TOOLS.has(tool)) {
-      const target = findWireInsertion(doc.circuit, tool as ComponentKind, wPt, placementRotation, Math.max(10, 8 / vp.zoom));
-      if (target?.blockedReason) return;
-      store.addComponent(tool as ComponentKind, target?.x ?? gx, target?.y ?? gy,
-        target?.rotation ?? placementRotation, target?.wireId);
-      if (!e.shiftKey) {
-        store.setTool('select');
-      }
-      return;
-    }
-
-    // Place Math block
-    if (tool === 'math') {
-      store.addMathBlock(wPt.x, wPt.y - 12, '');
-      store.setTool('select');
-      return;
-    }
-
-    // Place Plot block
-    if (tool === 'plot') {
-      store.addPlotBlock(wPt.x, wPt.y);
-      store.setTool('select');
-      return;
-    }
-
-    // Place Note block
-    if (tool === 'note') {
-      store.addNoteBlock(wPt.x, wPt.y - 10, '');
-      store.setTool('select');
-      return;
-    }
+    if (performToolAction(e.clientX, e.clientY, e.shiftKey)) return;
 
     // Empty canvas click in Select mode -> deselect & allow panning by dragging empty background!
     store.setSelection(null);
@@ -536,7 +726,9 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
     setPointerOverOverlay(overOverlay);
   };
 
-  const handleCanvasPointerLeave = () => {
+  const handleCanvasPointerLeave = (e: React.PointerEvent) => {
+    // Touch "leaves" right after every lift — keep the last tap so its probe stays readable
+    if (e.pointerType === 'touch') return;
     setMouseClient(null);
     setPointerOverOverlay(false);
     setHoveredCompId(null);
@@ -547,10 +739,12 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
   const startComponentDrag = (compId: string, e: React.PointerEvent) => {
     if (tool !== 'select' || spaceDown || e.button !== 0) return;
     e.stopPropagation();
+    if (isExtraTouch(e)) return;
     const comp = doc.circuit.components.find((x) => x.id === compId);
     if (!comp) return;
     store.setSelection({ type: 'component', id: compId });
 
+    const pointerId = e.pointerId;
     const startWorld = clientToWorld(e.clientX, e.clientY);
     const origX = comp.x;
     const origY = comp.y;
@@ -558,6 +752,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
     setIsDragging(true);
 
     const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId || gestureBlockedRef.current) return;
       const cur = clientToWorld(ev.clientX, ev.clientY);
       const nx = snapGrid(origX + (cur.x - startWorld.x));
       const ny = snapGrid(origY + (cur.y - startWorld.y));
@@ -569,13 +764,16 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
         store.moveComponentWithWires(compId, nx, ny);
       }
     };
-    const onUp = () => {
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
       setIsDragging(false);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
   // Start dragging an HTML block (math, plot, note)
@@ -586,13 +784,15 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
     origY: number,
     e: React.PointerEvent
   ) => {
-    if (spaceDown || e.button !== 0) return;
+    if (spaceDown || e.button !== 0 || isExtraTouch(e)) return;
+    const pointerId = e.pointerId;
     const startClientX = e.clientX;
     const startClientY = e.clientY;
     let moved = false;
     setIsDragging(true);
 
     const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId || gestureBlockedRef.current) return;
       const dx = (ev.clientX - startClientX) / vp.zoom;
       const dy = (ev.clientY - startClientY) / vp.zoom;
       if (!moved && Math.hypot(dx, dy) > 3) {
@@ -607,18 +807,21 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
         if (kind === 'note') store.updateNoteBlock(id, { x: nx, y: ny }, true);
       }
     };
-    const onUp = () => {
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
       setIsDragging(false);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
   // Start or finish wire directly from a component pin!
   const handlePinPointerDown = (compId: string, pinIdx: number, e: React.PointerEvent) => {
-    if (spaceDown || e.button !== 0) return;
+    if (spaceDown || e.button !== 0 || isExtraTouch(e)) return;
     const comp = doc.circuit.components.find((x) => x.id === compId);
     if (!comp) return;
     const pin = getComponentWorldPins(comp)[pinIdx];
@@ -729,12 +932,23 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
           : 'none',
         backgroundSize: `${gridSpacing}px ${gridSpacing}px`,
         backgroundPosition: `${vp.x % gridSpacing}px ${vp.y % gridSpacing}px`,
+        // Finger gestures are handled in JS (pan, pinch, long-press) — stop the browser from scrolling/zooming the page
+        touchAction: 'none',
+        WebkitTouchCallout: 'none',
+        WebkitTapHighlightColor: 'transparent',
       }}
       onWheel={handleWheel}
       onPointerDown={handleCanvasPointerDown}
       onPointerMove={handleCanvasPointerMove}
       onPointerLeave={handleCanvasPointerLeave}
       onDoubleClick={handleCanvasDoubleClick}
+      onContextMenuCapture={(e) => {
+        // On touch screens the browser's own long-press menu is replaced by our synthetic one
+        if (lastPointerTypeRef.current === 'touch' && e.nativeEvent.isTrusted) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
       onContextMenu={(e) => {
         e.preventDefault();
         if (suppressContextMenuRef.current) {
@@ -757,7 +971,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
         ref={svgRef}
         width="100%"
         height="100%"
-        style={{ position: 'absolute', inset: 0, pointerEvents: 'all' }}
+        style={{ position: 'absolute', inset: 0, pointerEvents: 'all', userSelect: 'none', WebkitUserSelect: 'none' }}
       >
         <g transform={`translate(${vp.x}, ${vp.y}) scale(${vp.zoom})`}>
           {/* 1. Wires */}
@@ -772,13 +986,13 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
                   points={ptsStr}
                   fill="none"
                   stroke="transparent"
-                  strokeWidth={12}
+                  strokeWidth={isCoarse ? 22 : 12}
                   style={{ cursor: cursorStyle === 'default' ? 'pointer' : cursorStyle }}
                   onMouseEnter={() => setHoveredWireId(wire.id)}
                   onMouseLeave={() => setHoveredWireId(null)}
                   onPointerDown={(e) => {
                     if (tool !== 'select' || draftWire) return; // let canvas handle drawing, insertion and panning
-                    if (e.button !== 0 || spaceDown) return;
+                    if (e.button !== 0 || spaceDown || isExtraTouch(e)) return;
                     e.stopPropagation();
                     setContextMenu(null);
                     store.setSelection({ type: 'wire', id: wire.id });
@@ -917,6 +1131,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
               showAnnotations={store.showAnnotations}
               showValues={true}
               wiringMode={isWiringMode}
+              pinHitRadius={isCoarse ? (isWiringMode ? 14 : 10) : 8}
               openPinKeys={showOpenPinIndicators ? diagnostics.openPinKeys : undefined}
               mathRealEnv={store.mathRealEnv}
               branchResult={simResult.branches[comp.id]}
