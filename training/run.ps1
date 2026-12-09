@@ -1,21 +1,6 @@
-﻿<#
-.SYNOPSIS
-  One-liner Windows RTX 4060 trainer for obwody Qwen3-1.7B + instant download link!
-
-.DESCRIPTION
-  Paste ONE command in PowerShell on Windows (with RTX 4060 / NVIDIA GPU):
-    irm https://raw.githubusercontent.com/sioodmy/obwody/main/training/run.ps1 | iex
-
-  What it does automatically:
-    1. Checks NVIDIA GPU (nvidia-smi)
-    2. Installs uv (fast Python/CUDA package manager) if missing
-    3. Clones or updates obwody into $HOME\obwody-train (or uses current folder if already inside repo)
-    4. Installs PyTorch CUDA 12.4 + Transformers/PEFT/TRL/BitsAndBytes/GGUF in isolated venv
-    5. Runs QLoRA fine-tuning of Qwen3-1.7B (~12-20 min on RTX 4060 8GB)
-    6. Converts & quantizes to obwody-qwen3-1.7b-Q4_K_M.gguf (~1.1 GB, ideal for M1 8GB RAM!)
-    7. Starts a local LAN HTTP server + zero-account Cloudflare Quick Tunnel and prints
-       the exact link & curl command to paste on your M1 Linux laptop!
-#>
+# One-liner Windows RTX 4060 trainer for obwody Qwen3-0.6B + instant download link
+# Paste in PowerShell:
+#   irm https://raw.githubusercontent.com/sioodmy/obwody/main/training/run.ps1 | iex
 
 $ErrorActionPreference = "Stop"
 
@@ -26,24 +11,24 @@ $ServePort = 8765
 
 Write-Host ""
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host "  obwody — Qwen3-1.7B Fine-Tune & GGUF Builder (RTX 4060)   " -ForegroundColor Cyan
+Write-Host "  obwody - Qwen3-0.6B Fine-Tune & GGUF Builder (RTX 4060)   " -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 Write-Host ""
 
 # 1. Verify NVIDIA GPU
 if (-not (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) {
-    throw "Nie wykryto nvidia-smi. Zainstaluj sterowniki NVIDIA na Windowsie i spróbuj ponownie."
+    throw "Nie wykryto nvidia-smi. Zainstaluj sterowniki NVIDIA na Windowsie i sprobuj ponownie."
 }
 Write-Host "[1/7] Wykryto GPU:" -ForegroundColor Green
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
 
 # 2. Ensure uv is installed
 if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
-    Write-Host "[2/7] Instaluję uv (szybki manager Pythona)..." -ForegroundColor Yellow
+    Write-Host "[2/7] Instaluje uv (szybki manager Pythona)..." -ForegroundColor Yellow
     irm https://astral.sh/uv/install.ps1 | iex
     $env:Path = "$HOME\.local\bin;$HOME\.cargo\bin;$env:Path"
 } else {
-    Write-Host "[2/7] uv już zainstalowany." -ForegroundColor Green
+    Write-Host "[2/7] uv juz zainstalowany." -ForegroundColor Green
 }
 
 # 3. Clone or update repo if needed
@@ -58,7 +43,6 @@ if (-not (Test-Path (Join-Path $WorkDir "training\train_qwen3.py"))) {
             git clone --depth 1 $RepoUrl $WorkDir
         }
     } else {
-        # Zero-git fallback: download GitHub main zip directly!
         $zipUrl = ($RepoUrl -replace '\.git$', '') + "/archive/refs/heads/main.zip"
         $zipPath = Join-Path $env:TEMP "obwody-main.zip"
         Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath
@@ -70,7 +54,7 @@ if (-not (Test-Path (Join-Path $WorkDir "training\train_qwen3.py"))) {
         Move-Item $inner.FullName $WorkDir
     }
 } else {
-    Write-Host "[3/7] Używam lokalnego repozytorium: $WorkDir" -ForegroundColor Green
+    Write-Host "[3/7] Uzywam lokalnego repozytorium: $WorkDir" -ForegroundColor Green
 }
 
 Set-Location $WorkDir
@@ -79,33 +63,33 @@ Set-Location $WorkDir
 $TrainJsonl = Join-Path $WorkDir "training\data\train.jsonl"
 if (-not (Test-Path $TrainJsonl)) {
     if (Get-Command npm -ErrorAction SilentlyContinue) {
-        Write-Host "[4/7] Generuję zweryfikowany dataset (npm run ai:dataset)..." -ForegroundColor Yellow
+        Write-Host "[4/7] Generuje zweryfikowany dataset (npm run ai:dataset)..." -ForegroundColor Yellow
         npm install --no-audit --no-fund
         npm run ai:dataset
     } else {
-        throw "Brak pliku training/data/train.jsonl oraz brak Node.js. Wygeneruj i wrzuć training/data/train.jsonl do repo."
+        throw "Brak pliku training/data/train.jsonl oraz brak Node.js. Wrzuc training/data/train.jsonl do repo."
     }
 } else {
     $lineCount = (Get-Content $TrainJsonl | Measure-Object -Line).Lines
-    Write-Host "[4/7] Dataset gotowy: $lineCount zweryfikowanych rozmów." -ForegroundColor Green
+    Write-Host "[4/7] Dataset gotowy: $lineCount zweryfikowanych rozmow." -ForegroundColor Green
 }
 
 # 5. Setup Python 3.11 + CUDA PyTorch venv via uv
 $VenvDir = Join-Path $WorkDir ".venv-train"
 $PyExe = Join-Path $VenvDir "Scripts\python.exe"
 if (-not (Test-Path $PyExe)) {
-    Write-Host "[5/7] Tworzę środowisko Python 3.11 + PyTorch CUDA 12.4..." -ForegroundColor Yellow
+    Write-Host "[5/7] Tworze srodowisko Python 3.11 + PyTorch CUDA 12.4..." -ForegroundColor Yellow
     uv venv --python 3.11 $VenvDir
     uv pip install --python $PyExe --index-url https://download.pytorch.org/whl/cu124 torch torchvision
     uv pip install --python $PyExe transformers peft trl bitsandbytes accelerate datasets gguf sentencepiece protobuf huggingface_hub
 } else {
-    Write-Host "[5/7] Środowisko .venv-train już gotowe." -ForegroundColor Green
+    Write-Host "[5/7] Srodowisko .venv-train juz gotowe." -ForegroundColor Green
 }
 
 # 6. Run QLoRA fine-tuning + FP16 merge
 Write-Host "[6/7] Rozpoczynam fine-tuning Qwen3-0.6B na RTX 4060 (~5-10 min)..." -ForegroundColor Yellow
 & $PyExe "training\train_qwen3.py"
-if ($LASTEXITCODE -ne 0) { throw "Trening zakończył się błędem (exit $LASTEXITCODE)." }
+if ($LASTEXITCODE -ne 0) { throw "Trening zakonczyl sie bledem (exit $LASTEXITCODE)." }
 
 # 7. Convert merged HF -> F16 GGUF -> Q4_K_M GGUF
 Write-Host "[7/7] Konwersja i kwantyzacja do $ModelName (~400 MB)..." -ForegroundColor Yellow
@@ -123,7 +107,7 @@ if (-not (Test-Path $ConvertPy)) {
 }
 
 & $PyExe $ConvertPy $MergedDir --outfile $F16Gguf --outtype f16
-if ($LASTEXITCODE -ne 0) { throw "Konwersja do F16 GGUF nie powiodła się." }
+if ($LASTEXITCODE -ne 0) { throw "Konwersja do F16 GGUF nie powiodla sie." }
 
 $QuantExe = Get-ChildItem -Path $ToolsDir -Filter "llama-quantize.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $QuantExe) {
@@ -141,7 +125,7 @@ if (-not $QuantExe) {
 }
 
 & $QuantExe.FullName $F16Gguf $Q4Gguf Q4_K_M
-if ($LASTEXITCODE -ne 0) { throw "Kwantyzacja Q4_K_M nie powiodła się." }
+if ($LASTEXITCODE -ne 0) { throw "Kwantyzacja Q4_K_M nie powiodla sie." }
 Remove-Item $F16Gguf -Force -ErrorAction SilentlyContinue
 
 # Prepare clean publish folder with index.html + model + Modelfile
@@ -153,18 +137,18 @@ if (Test-Path (Join-Path $OutDir "Modelfile")) {
 }
 
 $SizeMB = [math]::Round((Get-Item (Join-Path $PubDir $ModelName)).Length / 1MB, 1)
-$IndexHtml = @"
-<!doctype html><html><head><meta charset="utf-8"><title>obwody GGUF</title>
-<style>body{font-family:system-ui,sans-serif;max-width:640px;margin:60px auto;padding:0 20px;line-height:1.6}
-a.btn{display:inline-block;padding:12px 20px;background:#1d4ed8;color:#fff;text-decoration:none;border-radius:8px;font-weight:600}
-code{background:#f3f2ee;padding:3px 6px;border-radius:4px}</style></head>
-<body><h1>obwody — wytrenowany model gotowy!</h1>
-<p>Plik: <strong>$ModelName</strong> ($SizeMB MB)</p>
-<p><a class="btn" href="/$ModelName">Pobierz $ModelName</a></p>
-<p>Na swoim M1 Linuxie uruchom po prostu:</p>
-<pre><code>./scripts/obwody-ai &lt;TEN_LINK&gt;/$ModelName</code></pre>
-</body></html>
-"@
+$IndexHtml = @(
+    '<!doctype html><html><head><meta charset="utf-8"><title>obwody GGUF</title>',
+    '<style>body{font-family:system-ui,sans-serif;max-width:640px;margin:60px auto;padding:0 20px;line-height:1.6}',
+    'a.btn{display:inline-block;padding:12px 20px;background:#1d4ed8;color:#fff;text-decoration:none;border-radius:8px;font-weight:600}',
+    'code{background:#f3f2ee;padding:3px 6px;border-radius:4px}</style></head>',
+    "<body><h1>obwody - wytrenowany model gotowy!</h1>",
+    "<p>Plik: <strong>$ModelName</strong> ($SizeMB MB)</p>",
+    "<p><a class=""btn"" href=""/$ModelName"">Pobierz $ModelName</a></p>",
+    "<p>Na swoim M1 Linuxie uruchom:</p>",
+    "<pre><code>./scripts/obwody-ai &lt;TEN_LINK&gt;/$ModelName</code></pre>",
+    '</body></html>'
+) -join "`n"
 Set-Content -Path (Join-Path $PubDir "index.html") -Value $IndexHtml -Encoding UTF8
 
 # Determine LAN IP
@@ -197,7 +181,7 @@ try {
         }
     }
 } catch {
-    Write-Host "  (Pominięto tunel Cloudflare — użyj linku LAN poniżej)" -ForegroundColor DarkYellow
+    Write-Host "  (Pominieto tunel Cloudflare - uzyj linku LAN ponizej)" -ForegroundColor DarkYellow
 }
 
 Write-Host ""
@@ -209,18 +193,18 @@ Write-Host "  Link w sieci lokalnej (najszybszy na tym samym Wi-Fi):" -Foregroun
 Write-Host "    http://${LanIp}:${ServePort}/${ModelName}" -ForegroundColor White
 Write-Host ""
 if ($TunnelUrl) {
-    Write-Host "  Publiczny link HTTPS (działa z dowolnej sieci):" -ForegroundColor Cyan
+    Write-Host "  Publiczny link HTTPS (dziala z dowolnej sieci):" -ForegroundColor Cyan
     Write-Host "    ${TunnelUrl}/${ModelName}" -ForegroundColor White
     Write-Host ""
-    Write-Host "  Wklej tę jedną komendę na swoim M1 Linuxie (pobierze i odpali AI!):" -ForegroundColor Yellow
+    Write-Host "  Wklej te jedna komende na swoim M1 Linuxie (pobierze i odpali AI):" -ForegroundColor Yellow
     Write-Host "    ./scripts/obwody-ai ${TunnelUrl}/${ModelName}" -ForegroundColor White
 } else {
-    Write-Host "  Wklej tę jedną komendę na swoim M1 Linuxie:" -ForegroundColor Yellow
+    Write-Host "  Wklej te jedna komende na swoim M1 Linuxie:" -ForegroundColor Yellow
     Write-Host "    ./scripts/obwody-ai http://${LanIp}:${ServePort}/${ModelName}" -ForegroundColor White
 }
 Write-Host ""
 Write-Host "  Lokalny plik na Windowsie: $Q4Gguf" -ForegroundColor DarkGray
-Write-Host "  Naciśnij ENTER po pobraniu modelu, aby zamknąć serwer..." -ForegroundColor Yellow
+Write-Host "  Nacisnij ENTER po pobraniu modelu, aby zamknac serwer..." -ForegroundColor Yellow
 Read-Host
 
 if ($CfProc -and -not $CfProc.HasExited) { Stop-Process -Id $CfProc.Id -Force -ErrorAction SilentlyContinue }
