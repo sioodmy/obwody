@@ -789,7 +789,8 @@ export function useWorkspaceStore() {
       for (const pt of wItem.points) expand(pt.x - 20, pt.y - 20, pt.x + 20, pt.y + 20);
     }
     for (const mItem of doc.mathBlocks) {
-      expand(mItem.x, mItem.y, mItem.x + 260, mItem.y + 52);
+      const estH = (mItem.comment ? 32 : 0) + (mItem.slider?.enabled ? 30 : 0) + 56;
+      expand(mItem.x, mItem.y, mItem.x + 360, mItem.y + estH);
     }
     for (const pItem of doc.plotBlocks) {
       expand(pItem.x, pItem.y, pItem.x + pItem.width, pItem.y + pItem.height);
@@ -804,22 +805,38 @@ export function useWorkspaceStore() {
       return;
     }
 
-    const availW = Math.max(260, window.innerWidth - (inspectorOpen ? 390 : 32) - 48);
-    const availH = Math.max(220, window.innerHeight - 136);
+    const paneEl = typeof document !== 'undefined' ? document.querySelector('.app-canvas-pane') : null;
+    const paneRect = paneEl?.getBoundingClientRect();
+    const viewW = paneRect && paneRect.width > 100 ? paneRect.width : window.innerWidth;
+    const viewH = paneRect && paneRect.height > 100 ? paneRect.height : window.innerHeight;
+
+    const availW = Math.max(240, viewW - 64);
+    const availH = Math.max(200, viewH - 64);
     const contentW = Math.max(120, maxX - minX);
     const contentH = Math.max(120, maxY - minY);
     const zoom = Math.min(1.25, Math.max(0.35, Math.min(availW / contentW, availH / contentH)));
     const centerX = (minX + maxX) / 2;
     const centerY = (minY + maxY) / 2;
-    const screenCenterX = (window.innerWidth - (inspectorOpen ? 372 : 0)) / 2;
-    const screenCenterY = (window.innerHeight + 20) / 2;
+    const screenCenterX = viewW / 2;
+    const screenCenterY = viewH / 2;
 
     setViewport({
       zoom: Number(zoom.toFixed(3)),
       x: Math.round(screenCenterX - centerX * zoom),
       y: Math.round(screenCenterY - centerY * zoom),
     });
-  }, [doc, inspectorOpen, setViewport]);
+  }, [doc, setViewport]);
+
+  const setDocumentTitle = useCallback(
+    (title: string) => {
+      const cleaned = title.trim();
+      commitDoc((prev) => ({
+        ...prev,
+        title: cleaned || 'Nowy arkusz',
+      }));
+    },
+    [commitDoc]
+  );
 
   const addMathProbe = useCallback(
     (expr: string, openEditor = false) => {
@@ -1083,6 +1100,7 @@ export function useWorkspaceStore() {
 
     setViewport,
     fitToContent,
+    setDocumentTitle,
     addComponent,
     addVoltmeterAcross,
     updateComponent,

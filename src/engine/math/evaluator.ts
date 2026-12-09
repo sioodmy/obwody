@@ -50,10 +50,65 @@ import {
 import {
   computeForwardLaplace,
   computeInverseLaplace,
+  computeInverseLaplaceRational,
   type RealEnv,
+  type RationalSEnv,
 } from './laplace';
+import {
+  type SymRat,
+  type SymMatrix,
+  symConst,
+  symVar,
+  symAdd,
+  symSub,
+  symNeg,
+  symMul,
+  symDiv,
+  symPow,
+  symConj,
+  symParallel,
+  symSubs,
+  symMatSubs,
+  symDiff,
+  symToUnivariateFloat,
+  symToComplex,
+  symToLatex,
+  complexMatToSym,
+  symMatToComplex,
+  symMatToLatex,
+  complexMatToLatex,
+  symMatAdd,
+  symMatScale,
+  symMatDivScalar,
+  symMatMul,
+  symMatTranspose,
+  symMatConjTranspose,
+  symMatTrace,
+  symMatEye,
+  symMatFill,
+  symMatDiag,
+  symMatDet,
+  symMatCofactor,
+  symMatAdj,
+  symMatInv,
+  symMatPow,
+  symMatCramer,
+  symMatSolve,
+  complexMatRref,
+  symVecDot,
+  symVecCross,
+  symVecFlat,
+  matDims,
+  symOne,
+  symZero,
+} from './symbolic';
 import type { MathBlock } from '../../types/canvas';
-import type { InverseLaplaceResult } from '../polyExact';
+import {
+  type InverseLaplaceResult,
+  factorDenominatorRoots,
+  fpDeg,
+  fpTrim,
+} from '../polyExact';
 
 export interface Quantity {
   kind: 'scalar';
@@ -66,6 +121,29 @@ export interface MatrixValue {
   rows: Complex[][];
 }
 
+export interface SymbolicValue {
+  kind: 'symbolic';
+  rat: SymRat;
+}
+
+export interface SymbolicMatrixValue {
+  kind: 'sym_matrix';
+  rows: SymMatrix;
+}
+
+export interface CramerSolutionValue {
+  kind: 'cramer';
+  det: SymRat;
+  colDets: SymRat[];
+  x: SymRat[];
+  matrix: SymMatrix;
+}
+
+export interface SymbolDeclValue {
+  kind: 'sym_decl';
+  names: string[];
+}
+
 export interface FunctionValue {
   kind: 'func';
   params: string[];
@@ -76,7 +154,7 @@ export interface FunctionValue {
 
 export interface SolutionSetValue {
   kind: 'solutions';
-  entries: Array<{ name: string; val: Complex; symbolicLatex?: string }>;
+  entries: Array<{ name: string; val: Complex; symbolicLatex?: string; symRat?: SymRat }>;
 }
 
 export interface LaplaceValue {
@@ -101,6 +179,10 @@ export interface PowerSummaryValue {
 export type EvalValue =
   | Quantity
   | MatrixValue
+  | SymbolicValue
+  | SymbolicMatrixValue
+  | CramerSolutionValue
+  | SymbolDeclValue
   | FunctionValue
   | SolutionSetValue
   | LaplaceValue
@@ -196,6 +278,43 @@ export function evalSimpleExprToReal(expr: string, env: RealEnv = {}): number | 
   return z.re;
 }
 
+function symHasImag(rat: SymRat): boolean {
+  for (const term of rat.num.values()) {
+    if (!cIsReal(term.coeff, 1e-9)) return true;
+  }
+  for (const term of rat.den.values()) {
+    if (!cIsReal(term.coeff, 1e-9)) return true;
+  }
+  return false;
+}
+
+function isComplexEvalValue(val: EvalValue): boolean {
+  if (val.kind === 'scalar') return !cIsReal(val.val, 1e-9);
+  if (val.kind === 'symbolic') return symHasImag(val.rat);
+  return false;
+}
+
+function astUsesPhasorOp(node: AstNode): boolean {
+  switch (node.type) {
+    case 'binary':
+      return node.op === '∠' || astUsesPhasorOp(node.left) || astUsesPhasorOp(node.right);
+    case 'unary':
+      return astUsesPhasorOp(node.arg);
+    case 'call':
+      return node.args.some(astUsesPhasorOp);
+    case 'assign':
+      return astUsesPhasorOp(node.value);
+    case 'equation':
+      return astUsesPhasorOp(node.left) || astUsesPhasorOp(node.right);
+    case 'list':
+      return node.items.some(astUsesPhasorOp);
+    case 'index':
+      return astUsesPhasorOp(node.target) || node.indices.some(astUsesPhasorOp);
+    default:
+      return false;
+  }
+}
+
 /**
  * Evaluate all MathBlocks reactively in topological dependency order (with top-to-bottom tie breaking).
  */
@@ -237,6 +356,13 @@ export function evaluateWorksheet(
           if (v.type === 'ident') definedBy.set(v.name, item.block.id);
         }
       }
+    } else if (
+      item.ast.type === 'call' &&
+      (item.ast.name.toLowerCase() === 'sym' || item.ast.name.toLowerCase() === 'symbols')
+    ) {
+      for (const a of item.ast.args) {
+        if (a.type === 'ident') definedBy.set(a.name, item.block.id);
+      }
     }
   }
 
@@ -245,6 +371,28 @@ export function evaluateWorksheet(
   const visited = new Set<string>();
   const visiting = new Set<string>();
   const ordered: typeof spatialOrder = [];
+
+  const hasAutoSubs = (node: AstNode): boolean => {
+    if (node.type === 'call' && node.name.toLowerCase() === 'subs' && node.args.length === 1) return true;
+    if (node.type === 'assign') return hasAutoSubs(node.value);
+    if (node.type === 'unary') return hasAutoSubs(node.arg);
+    if (node.type === 'binary') return hasAutoSubs(node.left) || hasAutoSubs(node.right);
+    if (node.type === 'call') return node.args.some(hasAutoSubs);
+    return false;
+  };
+
+  const dependsOn = (startId: string, targetId: string, seen = new Set<string>()): boolean => {
+    if (startId === targetId) return true;
+    if (seen.has(startId)) return false;
+    seen.add(startId);
+    const it = itemById.get(startId);
+    if (!it?.ast) return false;
+    for (const dep of collectIdents(it.ast)) {
+      const defId = definedBy.get(dep);
+      if (defId && defId !== startId && dependsOn(defId, targetId, seen)) return true;
+    }
+    return false;
+  };
 
   const visit = (id: string) => {
     if (visited.has(id) || visiting.has(id)) return;
@@ -256,6 +404,19 @@ export function evaluateWorksheet(
         const defId = definedBy.get(dep);
         if (defId && defId !== id) visit(defId);
       }
+      // If block uses subs(expr) with no explicit args, ensure independent assignments run first (without cycles)
+      if (hasAutoSubs(it.ast)) {
+        for (const other of spatialOrder) {
+          if (
+            other.block.id !== id &&
+            other.ast?.type === 'assign' &&
+            !hasAutoSubs(other.ast) &&
+            !dependsOn(other.block.id, id)
+          ) {
+            visit(other.block.id);
+          }
+        }
+      }
     }
     visiting.delete(id);
     visited.add(id);
@@ -266,12 +427,15 @@ export function evaluateWorksheet(
 
   // Build initial environment with circuit fallbacks & specials
   const env: Record<string, EvalValue> = {};
+  const complexIdents = new Set<string>();
   if (circuitBindings) {
     for (const [k, v] of Object.entries(circuitBindings.componentValues)) {
       if (Number.isFinite(v)) env[k] = qReal(v);
     }
     for (const [k, v] of Object.entries(circuitBindings.specials)) {
-      env[k] = q(v.val, v.dim);
+      const sv = q(v.val, v.dim);
+      env[k] = sv;
+      if (k !== 'j' && isComplexEvalValue(sv)) complexIdents.add(k);
     }
   }
 
@@ -292,7 +456,6 @@ export function evaluateWorksheet(
       continue;
     }
 
-    const inputLatex = astToLatex(ast);
     try {
       const val = evalAst(ast, env, circuitBindings);
       let assignedName: string | undefined;
@@ -301,17 +464,44 @@ export function evaluateWorksheet(
       if (ast.type === 'assign') {
         assignedName = ast.target;
         env[ast.target] = val;
+        if (!ast.params && ast.target !== 'j') {
+          if (isComplexEvalValue(val) || astUsesPhasorOp(ast.value)) {
+            complexIdents.add(ast.target);
+          } else {
+            complexIdents.delete(ast.target);
+          }
+        }
         if (val.kind === 'scalar' && cIsReal(val.val, 1e-9)) {
           assignedNumeric = val.val.re;
         }
       } else if (val.kind === 'solutions') {
+        const assignedInSet = new Set<string>();
         for (const entry of val.entries) {
-          if (entry.name && Number.isFinite(entry.val.re)) {
-            env[entry.name] = q(entry.val);
+          if (!entry.name || assignedInSet.has(entry.name)) continue;
+          assignedInSet.add(entry.name);
+          if (entry.symRat) {
+            const sv = wrapSymScalar(entry.symRat);
+            env[entry.name] = sv;
+            if (entry.name !== 'j') {
+              if (isComplexEvalValue(sv)) complexIdents.add(entry.name);
+              else complexIdents.delete(entry.name);
+            }
+          } else if (Number.isFinite(entry.val.re)) {
+            const qv = q(entry.val);
+            env[entry.name] = qv;
+            if (entry.name !== 'j') {
+              if (isComplexEvalValue(qv)) complexIdents.add(entry.name);
+              else complexIdents.delete(entry.name);
+            }
           }
+        }
+      } else if (val.kind === 'sym_decl') {
+        for (const name of val.names) {
+          env[name] = { kind: 'symbolic', rat: symVar(name) };
         }
       }
 
+      const inputLatex = astToLatex(ast, 0, complexIdents);
       const formatted = formatEvalValue(val, block.complexFormat ?? 'both', ast);
       results[block.id] = {
         blockId: block.id,
@@ -326,7 +516,7 @@ export function evaluateWorksheet(
     } catch (err) {
       results[block.id] = {
         blockId: block.id,
-        inputLatex,
+        inputLatex: astToLatex(ast, 0, complexIdents),
         resultLatex: '',
         error: err instanceof Error ? err.message : String(err),
       };
@@ -354,10 +544,65 @@ function buildRealEnv(env: Record<string, EvalValue>): RealEnv {
   return out;
 }
 
+function isMatrixLike(v: EvalValue): v is MatrixValue | SymbolicMatrixValue | CramerSolutionValue {
+  return v.kind === 'matrix' || v.kind === 'sym_matrix' || v.kind === 'cramer';
+}
+
+function toSymMatrix(v: MatrixValue | SymbolicMatrixValue | CramerSolutionValue): SymMatrix {
+  if (v.kind === 'sym_matrix') return v.rows;
+  if (v.kind === 'cramer') return v.matrix;
+  return complexMatToSym(v.rows);
+}
+
+function wrapSymMatrix(rows: SymMatrix): MatrixValue | SymbolicMatrixValue {
+  const num = symMatToComplex(rows);
+  if (num) return { kind: 'matrix', rows: num };
+  return { kind: 'sym_matrix', rows };
+}
+
+function wrapSymScalar(rat: SymRat, dim: Dim = DIM_NONE): Quantity | SymbolicValue {
+  const cv = symToComplex(rat);
+  if (cv) return q(cv, dim);
+  return { kind: 'symbolic', rat };
+}
+
+function toSymScalar(v: EvalValue): SymRat {
+  if (v.kind === 'symbolic') return v.rat;
+  if (v.kind === 'scalar') return symConst(v.val);
+  throw new Error('Oczekiwano skalara (liczby lub wyrażenia symbolicznego)');
+}
+
+function evalSymbolicBinary(op: string, lv: EvalValue, rv: EvalValue): Quantity | SymbolicValue {
+  const a = toSymScalar(lv);
+  const b = toSymScalar(rv);
+  switch (op) {
+    case '+':
+      return wrapSymScalar(symAdd(a, b));
+    case '-':
+      return wrapSymScalar(symSub(a, b));
+    case '*':
+      return wrapSymScalar(symMul(a, b));
+    case '/':
+      return wrapSymScalar(symDiv(a, b));
+    case '//':
+      return wrapSymScalar(symParallel(a, b));
+    case '^': {
+      const expC = symToComplex(b);
+      if (!expC || !cIsReal(expC, 1e-9) || !Number.isInteger(expC.re)) {
+        throw new Error('Wyrażenia symboliczne obsługują wyłącznie całkowite wykładniki potęgi');
+      }
+      return wrapSymScalar(symPow(a, expC.re));
+    }
+    default:
+      throw new Error(`Nieobsługiwany operator "${op}" dla wyrażeń symbolicznych`);
+  }
+}
+
 export function evalAst(
   node: AstNode,
   env: Record<string, EvalValue>,
-  circuitBindings?: CircuitBindings
+  circuitBindings?: CircuitBindings,
+  symbolicMode = false
 ): EvalValue {
   switch (node.type) {
     case 'number': {
@@ -376,27 +621,44 @@ export function evalAst(
       if (n in env) return env[n];
       // Also allow 'i' as imaginary unit ONLY if not defined in env
       if (n === 'i') return q(C_J);
+      if (symbolicMode) return { kind: 'symbolic', rat: symVar(n) };
       throw new Error(`Nieznana zmienna "${n}"`);
     }
 
     case 'unary': {
-      const v = evalAst(node.arg, env, circuitBindings);
-      if (v.kind === 'matrix') {
-        return node.op === '-'
-          ? { kind: 'matrix', rows: v.rows.map((r) => r.map(cNeg)) }
-          : v;
+      const v = evalAst(node.arg, env, circuitBindings, symbolicMode);
+      if (isMatrixLike(v)) {
+        const sm = toSymMatrix(v);
+        return node.op === '-' ? wrapSymMatrix(symMatScale(sm, symConst(c(-1, 0)))) : wrapSymMatrix(sm);
+      }
+      if (v.kind === 'symbolic') {
+        return node.op === '-' ? wrapSymScalar(symNeg(v.rat)) : v;
       }
       const sc = asScalar(v);
       return node.op === '-' ? q(cNeg(sc.val), sc.dim) : sc;
     }
 
     case 'binary': {
-      const lv = evalAst(node.left, env, circuitBindings);
-      const rv = evalAst(node.right, env, circuitBindings);
+      // Special matrix transpose/Hermitian postfix power: A^T or A^H
+      if (node.op === '^' && node.right.type === 'ident' && (node.right.name === 'T' || node.right.name === 'H')) {
+        const lvOnly = evalAst(node.left, env, circuitBindings, symbolicMode);
+        if (isMatrixLike(lvOnly)) {
+          const sm = toSymMatrix(lvOnly);
+          return wrapSymMatrix(node.right.name === 'T' ? symMatTranspose(sm) : symMatConjTranspose(sm));
+        }
+      }
 
-      // Matrix operations
-      if (lv.kind === 'matrix' || rv.kind === 'matrix') {
+      const lv = evalAst(node.left, env, circuitBindings, symbolicMode);
+      const rv = evalAst(node.right, env, circuitBindings, symbolicMode);
+
+      // Matrix operations (numeric & symbolic)
+      if (isMatrixLike(lv) || isMatrixLike(rv)) {
         return evalMatrixBinary(node.op, lv, rv);
+      }
+
+      // Symbolic scalar operations
+      if (lv.kind === 'symbolic' || rv.kind === 'symbolic') {
+        return evalSymbolicBinary(node.op, lv, rv);
       }
 
       const l = asScalar(lv);
@@ -454,64 +716,107 @@ export function evalAst(
         };
         return fnVal;
       }
-      return evalAst(node.value, env, circuitBindings);
+      return evalAst(node.value, env, circuitBindings, symbolicMode);
     }
 
     case 'equation': {
-      // Bare equation: evaluate difference or show boolean check
-      const l = asScalar(evalAst(node.left, env, circuitBindings));
-      const r = asScalar(evalAst(node.right, env, circuitBindings));
+      const lv = evalAst(node.left, env, circuitBindings, symbolicMode);
+      const rv = evalAst(node.right, env, circuitBindings, symbolicMode);
+      if (lv.kind === 'symbolic' || rv.kind === 'symbolic') {
+        return evalSymbolicBinary('-', lv, rv);
+      }
+      const l = asScalar(lv);
+      const r = asScalar(rv);
       return q(cSub(l.val, r.val), combineAddDim(l.dim, r.dim));
     }
 
     case 'list': {
-      if (node.items.length > 0 && node.items.every((it) => it.type === 'list')) {
-        const rows: Complex[][] = node.items.map((rowNode) => {
-          if (rowNode.type !== 'list') throw new Error('Oczekiwano wiersza macierzy');
-          return rowNode.items.map((el) => asScalar(evalAst(el, env, circuitBindings)).val);
-        });
-        return { kind: 'matrix', rows };
+      const evalEntry = (el: AstNode, sym: boolean): SymRat => {
+        const ev = evalAst(el, env, circuitBindings, sym);
+        return toSymScalar(ev);
+      };
+
+      const buildRows = (sym: boolean): SymMatrix => {
+        if (node.items.length > 0 && node.items.every((it) => it.type === 'list')) {
+          return node.items.map((rowNode) => {
+            if (rowNode.type !== 'list') throw new Error('Oczekiwano wiersza macierzy');
+            return rowNode.items.map((el) => evalEntry(el, sym));
+          });
+        }
+        // 1D vector -> column matrix n x 1
+        return node.items.map((el) => [evalEntry(el, sym)]);
+      };
+
+      try {
+        return wrapSymMatrix(buildRows(symbolicMode));
+      } catch (err) {
+        // Auto-promote matrix literals with free symbols (e.g. [[a, b], [c, d]] or [[s+1, -1], [-1, s+2]])
+        if (!symbolicMode && err instanceof Error && err.message.startsWith('Nieznana zmienna')) {
+          return wrapSymMatrix(buildRows(true));
+        }
+        throw err;
       }
-      // 1D vector -> column matrix n x 1
-      const col = node.items.map((el) => [asScalar(evalAst(el, env, circuitBindings)).val]);
-      return { kind: 'matrix', rows: col };
+    }
+
+    case 'index': {
+      const targetVal = evalAst(node.target, env, circuitBindings, symbolicMode);
+      if (!isMatrixLike(targetVal)) {
+        throw new Error('Indeksowanie [...] działa dla macierzy i wektorów');
+      }
+      const sm = toSymMatrix(targetVal);
+      const { rows, cols } = matDims(sm);
+      const idxs = node.indices.map((idxNode) => {
+        const iv = asScalar(evalAst(idxNode, env, circuitBindings, false)).val;
+        if (!cIsReal(iv, 1e-9) || !Number.isInteger(iv.re)) {
+          throw new Error('Indeks macierzy musi być liczbą całkowitą (liczoną od 1)');
+        }
+        return iv.re;
+      });
+      if (idxs.length === 1) {
+        const k = idxs[0];
+        if (cols === 1 && k >= 1 && k <= rows) return wrapSymScalar(sm[k - 1][0]);
+        if (rows === 1 && k >= 1 && k <= cols) return wrapSymScalar(sm[0][k - 1]);
+        if (k >= 1 && k <= rows) return wrapSymMatrix([sm[k - 1]]);
+        throw new Error(`Indeks ${k} poza zakresem macierzy ${rows}×${cols}`);
+      }
+      if (idxs.length === 2) {
+        const [r, colIdx] = idxs;
+        if (r < 1 || r > rows || colIdx < 1 || colIdx > cols) {
+          throw new Error(`Indeks [${r}, ${colIdx}] poza zakresem macierzy ${rows}×${cols}`);
+        }
+        return wrapSymScalar(sm[r - 1][colIdx - 1]);
+      }
+      throw new Error('Indeksowanie macierzy przyjmuje 1 lub 2 indeksy: A[i, j] lub v[i]');
     }
 
     case 'call':
-      return evalCall(node.name, node.args, env, circuitBindings);
+      return evalCall(node.name, node.args, env, circuitBindings, symbolicMode);
   }
 }
 
 function evalMatrixBinary(op: string, lv: EvalValue, rv: EvalValue): EvalValue {
-  if (lv.kind === 'matrix' && rv.kind === 'matrix') {
-    const rA = lv.rows.length, cA = lv.rows[0]?.length ?? 0;
-    const rB = rv.rows.length, cB = rv.rows[0]?.length ?? 0;
-    if (op === '+' || op === '-') {
-      if (rA !== rB || cA !== cB) throw new Error('Niezgodne wymiary macierzy');
-      return {
-        kind: 'matrix',
-        rows: lv.rows.map((row, i) =>
-          row.map((el, j) => (op === '+' ? cAdd(el, rv.rows[i][j]) : cSub(el, rv.rows[i][j])))
-        ),
-      };
-    }
-    if (op === '*') {
-      if (cA !== rB) throw new Error(`Nie można pomnożyć macierzy ${rA}×${cA} i ${rB}×${cB}`);
-      const rows: Complex[][] = Array.from({ length: rA }, (_, i) =>
-        Array.from({ length: cB }, (_, j) => {
-          let sum = C_ZERO;
-          for (let k = 0; k < cA; k++) sum = cAdd(sum, cMul(lv.rows[i][k], rv.rows[k][j]));
-          return sum;
-        })
-      );
-      return { kind: 'matrix', rows };
-    }
+  if (isMatrixLike(lv) && isMatrixLike(rv)) {
+    const A = toSymMatrix(lv);
+    const B = toSymMatrix(rv);
+    if (op === '+') return wrapSymMatrix(symMatAdd(A, B, 1));
+    if (op === '-') return wrapSymMatrix(symMatAdd(A, B, -1));
+    if (op === '*') return wrapSymMatrix(symMatMul(A, B));
   }
-  if (op === '*' && lv.kind === 'scalar' && rv.kind === 'matrix') {
-    return { kind: 'matrix', rows: rv.rows.map((r) => r.map((x) => cMul(lv.val, x))) };
+  if (op === '*' && (lv.kind === 'scalar' || lv.kind === 'symbolic') && isMatrixLike(rv)) {
+    return wrapSymMatrix(symMatScale(toSymMatrix(rv), toSymScalar(lv)));
   }
-  if (op === '*' && lv.kind === 'matrix' && rv.kind === 'scalar') {
-    return { kind: 'matrix', rows: lv.rows.map((r) => r.map((x) => cMul(x, rv.val))) };
+  if (op === '*' && isMatrixLike(lv) && (rv.kind === 'scalar' || rv.kind === 'symbolic')) {
+    return wrapSymMatrix(symMatScale(toSymMatrix(lv), toSymScalar(rv)));
+  }
+  if (op === '/' && isMatrixLike(lv) && (rv.kind === 'scalar' || rv.kind === 'symbolic')) {
+    return wrapSymMatrix(symMatDivScalar(toSymMatrix(lv), toSymScalar(rv)));
+  }
+  if (op === '^' && isMatrixLike(lv) && (rv.kind === 'scalar' || rv.kind === 'symbolic')) {
+    const expC = rv.kind === 'scalar' ? rv.val : symToComplex(rv.rat);
+    if (!expC || !cIsReal(expC, 1e-9) || !Number.isInteger(expC.re)) {
+      throw new Error('Wykładnik potęgi macierzy musi być liczbą całkowitą (lub T / H dla transpozycji)');
+    }
+    return wrapSymMatrix(symMatPow(toSymMatrix(lv), expC.re));
   }
   throw new Error(`Nieobsługiwana operacja macierzowa "${op}"`);
 }
@@ -520,11 +825,223 @@ function evalCall(
   rawName: string,
   args: AstNode[],
   env: Record<string, EvalValue>,
-  circuitBindings?: CircuitBindings
+  circuitBindings?: CircuitBindings,
+  symbolicMode = false
 ): EvalValue {
   const fn = rawName.toLowerCase();
 
   // 1. Special symbolic / non-strict built-ins (do NOT pre-evaluate args!)
+  if (fn === 'sym' || fn === 'symbols') {
+    if (args.length < 1) throw new Error('Użycie: sym(a, b, s)');
+    const names = args.map((a) => {
+      if (a.type !== 'ident') throw new Error('Argumenty sym(...) muszą być nazwami zmiennych (np. sym(R, L, s))');
+      return a.name;
+    });
+    return { kind: 'sym_decl', names };
+  }
+
+  if (fn === 'simplify' || fn === 'expand' || fn === 'symbolic') {
+    if (args.length !== 1) throw new Error(`Użycie: ${rawName}(wyrażenie)`);
+    return evalAst(args[0], env, circuitBindings, true);
+  }
+
+  if (fn === 'formula') {
+    if (args.length !== 1) throw new Error('Użycie: formula(wyrażenie)');
+    // Pure symbolic environment: keep existing symbolic values/matrices, ignore numeric scalars so letters stay literal!
+    const symOnlyEnv: Record<string, EvalValue> = {};
+    for (const [k, v] of Object.entries(env)) {
+      if (v.kind === 'symbolic' || v.kind === 'sym_matrix') {
+        symOnlyEnv[k] = v;
+      }
+    }
+    return evalAst(args[0], symOnlyEnv, undefined, true);
+  }
+
+  if (fn === 'subs') {
+    if (args.length < 1) throw new Error('Użycie: subs(wyrażenie, x = wartość, ...) lub subs(wyrażenie)');
+    let targetVal: EvalValue;
+    try {
+      targetVal = evalAst(args[0], env, circuitBindings, false);
+    } catch {
+      targetVal = evalAst(args[0], env, circuitBindings, true);
+    }
+
+    const bindings: Record<string, SymRat> = {};
+    if (args.length === 1) {
+      // Auto-substitute all numeric scalars from current worksheet env!
+      for (const [k, v] of Object.entries(env)) {
+        if (v.kind === 'scalar') {
+          bindings[k] = symConst(v.val);
+        }
+      }
+    } else {
+      for (let i = 1; i < args.length; i++) {
+        const pair = args[i];
+        if (pair.type !== 'equation' || pair.left.type !== 'ident') {
+          throw new Error('Podstawienia w subs(...) zapisuj jako zmienna = wartość (np. subs(H, s = j*w))');
+        }
+        const rhsVal = evalAst(pair.right, env, circuitBindings, symbolicMode);
+        bindings[pair.left.name] = toSymScalar(rhsVal);
+      }
+    }
+
+    if (isMatrixLike(targetVal)) {
+      return wrapSymMatrix(symMatSubs(toSymMatrix(targetVal), bindings));
+    }
+    if (targetVal.kind === 'symbolic' || targetVal.kind === 'scalar') {
+      return wrapSymScalar(symSubs(toSymScalar(targetVal), bindings));
+    }
+    throw new Error('subs(...) działa dla wyrażeń symbolicznych i macierzy');
+  }
+
+  if (fn === 'diff') {
+    if (args.length < 1 || args.length > 2) throw new Error('Użycie: diff(wyrażenie, zmienna)');
+    const varName =
+      args.length === 2
+        ? args[1].type === 'ident'
+          ? args[1].name
+          : (() => {
+              throw new Error('Drugi argument diff(...) musi być nazwą zmiennej (np. t lub s)');
+            })()
+        : 't';
+
+    // Check if first arg is an identifier pointing to a FunctionValue or LaplaceValue or SymbolicValue
+    if (args[0].type === 'ident' && args[0].name in env) {
+      const target = env[args[0].name];
+      if (target.kind === 'symbolic') {
+        return wrapSymScalar(symDiff(target.rat, varName));
+      }
+      if (target.kind === 'sym_matrix') {
+        return wrapSymMatrix(target.rows.map((row) => row.map((cell) => symDiff(cell, varName))));
+      }
+      if (target.kind === 'func') {
+        const dAst = simplifyAst(diffAst(target.body, varName));
+        const capturedEnv = { ...env };
+        return {
+          kind: 'func',
+          params: [varName],
+          body: dAst,
+          evalFn: (x: number) => {
+            try {
+              const out = evalAst(dAst, { ...capturedEnv, [varName]: qReal(x) }, circuitBindings);
+              return out.kind === 'scalar' ? out.val.re : NaN;
+            } catch {
+              return NaN;
+            }
+          },
+          displayLatex: astToLatex(dAst),
+        };
+      }
+      if (target.kind === 'laplace' && target.invResult?.evalTime) {
+        const baseFn = target.invResult.evalTime;
+        const h = 1e-5;
+        return {
+          kind: 'func',
+          params: [varName],
+          body: args[0],
+          evalFn: (x: number) => (baseFn(x + h) - baseFn(x - h)) / (2 * h),
+          displayLatex: `\\frac{\\mathrm{d}}{\\mathrm{d}${identToLatex(varName)}}\\left(${target.latex}\\right)`,
+        };
+      }
+    }
+
+    // Try symbolic rational diff first if expression is purely rational in varName
+    try {
+      const symEval = evalAst(args[0], env, circuitBindings, true);
+      if (symEval.kind === 'symbolic') {
+        return wrapSymScalar(symDiff(symEval.rat, varName));
+      }
+      if (symEval.kind === 'sym_matrix') {
+        return wrapSymMatrix(symEval.rows.map((row) => row.map((cell) => symDiff(cell, varName))));
+      }
+      if (symEval.kind === 'scalar') {
+        return qReal(0);
+      }
+    } catch {
+      // Fall through to general AST calculus differentiation (exp, sin, cos, ln, etc.)
+    }
+
+    const dAst = simplifyAst(diffAst(args[0], varName));
+    const capturedEnv = { ...env };
+    return {
+      kind: 'func',
+      params: [varName],
+      body: dAst,
+      evalFn: (x: number) => {
+        try {
+          const out = evalAst(dAst, { ...capturedEnv, [varName]: qReal(x) }, circuitBindings);
+          return out.kind === 'scalar' ? out.val.re : NaN;
+        } catch {
+          return NaN;
+        }
+      },
+      displayLatex: astToLatex(dAst),
+    };
+  }
+
+  if (fn === 'ivt' || fn === 'fvt' || fn === 'poles' || fn === 'zeros') {
+    if (args.length !== 1) throw new Error(`Użycie: ${rawName}(F_s)`);
+    const uni = extractUnivariateS(args[0], env, circuitBindings);
+    if (fn === 'ivt') {
+      // lim_{s -> inf} s * F(s)
+      const sNum = fpTrim([0, ...uni.num]);
+      const den = fpTrim(uni.den);
+      const dN = fpDeg(sNum);
+      const dD = fpDeg(den);
+      if (dN < dD) return qReal(0);
+      if (dN === dD) return qReal(sNum[dN] / den[dD]);
+      throw new Error('Granica w nieskończoności rozbieżna (w sygnale występuje impuls δ(t))');
+    }
+    if (fn === 'fvt') {
+      // lim_{s -> 0} s * F(s): cancel powers of s at 0, verify stability of remaining poles
+      let sNum = fpTrim([0, ...uni.num]);
+      let den = fpTrim(uni.den);
+      while (sNum.length > 0 && den.length > 0 && Math.abs(sNum[0]) < 1e-11 && Math.abs(den[0]) < 1e-11) {
+        sNum = sNum.slice(1);
+        den = den.slice(1);
+      }
+      if (den.length === 0 || Math.abs(den[0]) < 1e-11) {
+        throw new Error('Twierdzenie o wartości końcowej nie zachodzi (biegun w s = 0)');
+      }
+      if (fpDeg(den) >= 1) {
+        const rootGroups = factorDenominatorRoots(den);
+        for (const rg of rootGroups) {
+          if (!rg.isComplex && rg.alpha >= -1e-7) {
+            throw new Error('Twierdzenie o wartości końcowej nie zachodzi (biegun z Re(s) ≥ 0)');
+          }
+          if (rg.isComplex && rg.alpha >= -1e-7) {
+            throw new Error('Twierdzenie o wartości końcowej nie zachodzi (bieguny na osi jω lub w prawej półpłaszczyźnie)');
+          }
+        }
+      }
+      return qReal((sNum[0] ?? 0) / den[0]);
+    }
+    const targetPoly = fpTrim(fn === 'poles' ? uni.den : uni.num);
+    if (fpDeg(targetPoly) < 1) {
+      return {
+        kind: 'laplace',
+        latex: fn === 'poles' ? '\\emptyset\\;(\\text{brak biegunów})' : '\\emptyset\\;(\\text{brak zer})',
+      };
+    }
+    const groups = factorDenominatorRoots(targetPoly);
+    const prefix = fn === 'poles' ? 's' : 'z';
+    const entries: SolutionSetValue['entries'] = [];
+    let idx = 1;
+    for (const g of groups) {
+      if (!g.isComplex) {
+        for (let m = 0; m < g.multiplicity; m++) {
+          entries.push({ name: `${prefix}_${idx++}`, val: c(g.alpha, 0) });
+        }
+      } else {
+        for (let m = 0; m < g.multiplicity; m++) {
+          entries.push({ name: `${prefix}_${idx++}`, val: c(g.alpha, g.beta) });
+          entries.push({ name: `${prefix}_${idx++}`, val: c(g.alpha, -g.beta) });
+        }
+      }
+    }
+    return { kind: 'solutions', entries };
+  }
+
   if (fn === 'laplace' || rawName === 'L') {
     if (args.length < 1) throw new Error('Użycie: laplace(f(t))');
     const rEnv = buildRealEnv(env);
@@ -540,7 +1057,34 @@ function evalCall(
   if (fn === 'ilaplace' || fn === 'invlaplace') {
     if (args.length < 1) throw new Error('Użycie: ilaplace(F(s))');
     const rEnv = buildRealEnv(env);
-    const inv = computeInverseLaplace(args[0], 's', rEnv);
+    const ratEnv: RationalSEnv = {};
+    for (const [k, v] of Object.entries(env)) {
+      if (v.kind === 'symbolic') {
+        const uni = symToUnivariateFloat(v.rat, 's');
+        if (uni) ratEnv[k] = uni;
+      }
+    }
+    let inv: InverseLaplaceResult;
+    try {
+      inv = computeInverseLaplace(args[0], 's', rEnv, ratEnv);
+    } catch (directErr) {
+      // Fallback: evaluate argument symbolically (handles ilaplace(I_s[1]), ilaplace(subs(H_sym)/s), etc.)
+      try {
+        const symVal = evalAst(args[0], env, circuitBindings, true);
+        if (symVal.kind === 'symbolic') {
+          const uni = symToUnivariateFloat(symVal.rat, 's');
+          if (uni) {
+            inv = computeInverseLaplaceRational(uni.num, uni.den);
+          } else {
+            throw directErr;
+          }
+        } else {
+          throw directErr;
+        }
+      } catch {
+        throw directErr;
+      }
+    }
     return {
       kind: 'laplace',
       latex: inv.timeDomainLatex,
@@ -600,9 +1144,9 @@ function evalCall(
       }
       const localEnv = { ...env };
       for (let i = 0; i < entry.params.length; i++) {
-        localEnv[entry.params[i]] = evalAst(args[i], env, circuitBindings);
+        localEnv[entry.params[i]] = evalAst(args[i], env, circuitBindings, symbolicMode);
       }
-      return evalAst(entry.body, localEnv, circuitBindings);
+      return evalAst(entry.body, localEnv, circuitBindings, symbolicMode);
     }
     if (entry.kind === 'laplace' && entry.invResult && args.length === 1) {
       const tVal = asScalar(evalAst(args[0], env, circuitBindings)).val.re;
@@ -611,38 +1155,145 @@ function evalCall(
   }
 
   // 4. Evaluate arguments eagerly for standard functions
-  const evalArgs = args.map((a) => evalAst(a, env, circuitBindings));
+  const evalArgs = args.map((a) => evalAst(a, env, circuitBindings, symbolicMode));
 
-  // Matrix built-ins
-  if (fn === 'det' && evalArgs.length === 1 && evalArgs[0].kind === 'matrix') {
-    const rows = evalArgs[0].rows;
-    const n = rows.length;
-    if (n === 0 || rows.some((r) => r.length !== n)) throw new Error('Macierz musi być kwadratowa');
-    const sol = solveComplexLinearSystem(rows, new Array(n).fill(C_ZERO));
-    return q(sol.ok && sol.det ? sol.det : C_ZERO);
+  // Matrix & linear algebra built-ins (numeric AND symbolic!)
+  if (fn === 'det' && evalArgs.length === 1 && isMatrixLike(evalArgs[0])) {
+    return wrapSymScalar(symMatDet(toSymMatrix(evalArgs[0])));
   }
-  if (fn === 'inv' && evalArgs.length === 1 && evalArgs[0].kind === 'matrix') {
-    const rows = evalArgs[0].rows;
-    const n = rows.length;
-    if (n === 0 || rows.some((r) => r.length !== n)) throw new Error('Macierz musi być kwadratowa');
-    const invCols: Complex[][] = [];
-    for (let j = 0; j < n; j++) {
-      const e = Array.from({ length: n }, (_, i) => (i === j ? C_ONE : C_ZERO));
-      const sol = solveComplexLinearSystem(rows, e);
-      if (!sol.ok) throw new Error(sol.error ?? 'Macierz osobliwa');
-      invCols.push(sol.x);
+  if (fn === 'inv' && evalArgs.length === 1 && isMatrixLike(evalArgs[0])) {
+    return wrapSymMatrix(symMatInv(toSymMatrix(evalArgs[0])));
+  }
+  if (fn === 'adj' && evalArgs.length === 1 && isMatrixLike(evalArgs[0])) {
+    return wrapSymMatrix(symMatAdj(toSymMatrix(evalArgs[0])));
+  }
+  if ((fn === 'cofactor' || fn === 'cof') && evalArgs.length === 1 && isMatrixLike(evalArgs[0])) {
+    return wrapSymMatrix(symMatCofactor(toSymMatrix(evalArgs[0])));
+  }
+  if ((fn === 'transpose' || rawName === 'T') && evalArgs.length === 1 && isMatrixLike(evalArgs[0])) {
+    return wrapSymMatrix(symMatTranspose(toSymMatrix(evalArgs[0])));
+  }
+  if ((fn === 'conjt' || fn === 'herm') && evalArgs.length === 1 && isMatrixLike(evalArgs[0])) {
+    return wrapSymMatrix(symMatConjTranspose(toSymMatrix(evalArgs[0])));
+  }
+  if ((fn === 'tr' || fn === 'trace') && evalArgs.length === 1 && isMatrixLike(evalArgs[0])) {
+    return wrapSymScalar(symMatTrace(toSymMatrix(evalArgs[0])));
+  }
+  if (fn === 'rank' && evalArgs.length === 1 && isMatrixLike(evalArgs[0])) {
+    const numMat = symMatToComplex(toSymMatrix(evalArgs[0]));
+    if (!numMat) throw new Error('Rząd macierzy rank(A) wymaga macierzy liczbowej');
+    return qReal(complexMatRref(numMat).rank);
+  }
+  if (fn === 'rref' && evalArgs.length === 1 && isMatrixLike(evalArgs[0])) {
+    const numMat = symMatToComplex(toSymMatrix(evalArgs[0]));
+    if (!numMat) throw new Error('Postać schodkowa rref(A) wymaga macierzy liczbowej');
+    return { kind: 'matrix', rows: complexMatRref(numMat).rref };
+  }
+  if (fn === 'eye' && evalArgs.length === 1) {
+    const n = asScalar(evalArgs[0]).val.re;
+    return wrapSymMatrix(symMatEye(n));
+  }
+  if (fn === 'zeros' && (evalArgs.length === 1 || evalArgs.length === 2)) {
+    const r = asScalar(evalArgs[0]).val.re;
+    const cols = evalArgs.length === 2 ? asScalar(evalArgs[1]).val.re : r;
+    return wrapSymMatrix(symMatFill(r, cols, symZero()));
+  }
+  if (fn === 'ones' && (evalArgs.length === 1 || evalArgs.length === 2)) {
+    const r = asScalar(evalArgs[0]).val.re;
+    const cols = evalArgs.length === 2 ? asScalar(evalArgs[1]).val.re : r;
+    return wrapSymMatrix(symMatFill(r, cols, symOne()));
+  }
+  if (fn === 'diag' && evalArgs.length >= 1) {
+    if (evalArgs.length === 1 && isMatrixLike(evalArgs[0])) {
+      const sm = toSymMatrix(evalArgs[0]);
+      const d = matDims(sm);
+      if (d.rows === 1 || d.cols === 1) {
+        return wrapSymMatrix(symMatDiag(symVecFlat(sm)));
+      }
+      // Extract diagonal of a square/rect matrix as a column vector
+      const k = Math.min(d.rows, d.cols);
+      return wrapSymMatrix(Array.from({ length: k }, (_, i) => [sm[i][i]]));
     }
-    const invRows: Complex[][] = Array.from({ length: n }, (_, i) =>
-      Array.from({ length: n }, (_, j) => invCols[j][i])
-    );
-    return { kind: 'matrix', rows: invRows };
+    return wrapSymMatrix(symMatDiag(evalArgs.map(toSymScalar)));
   }
-  if (fn === 'msolve' && evalArgs.length === 2 && evalArgs[0].kind === 'matrix' && evalArgs[1].kind === 'matrix') {
-    const A = evalArgs[0].rows;
-    const b = evalArgs[1].rows.map((r) => r[0]);
-    const sol = solveComplexLinearSystem(A, b);
-    if (!sol.ok) throw new Error(sol.error ?? 'Układ osobliwy');
-    return { kind: 'matrix', rows: sol.x.map((v) => [v]) };
+  if (fn === 'dot' && evalArgs.length === 2 && isMatrixLike(evalArgs[0]) && isMatrixLike(evalArgs[1])) {
+    return wrapSymScalar(symVecDot(toSymMatrix(evalArgs[0]), toSymMatrix(evalArgs[1])));
+  }
+  if (fn === 'cross' && evalArgs.length === 2 && isMatrixLike(evalArgs[0]) && isMatrixLike(evalArgs[1])) {
+    return wrapSymMatrix(symVecCross(toSymMatrix(evalArgs[0]), toSymMatrix(evalArgs[1])));
+  }
+  if (fn === 'norm' && evalArgs.length === 1 && isMatrixLike(evalArgs[0])) {
+    const numMat = symMatToComplex(toSymMatrix(evalArgs[0]));
+    if (!numMat) throw new Error('Norma wektora/macierzy wymaga wartości liczbowych');
+    let sumSq = 0;
+    for (const row of numMat) {
+      for (const z of row) sumSq += z.re * z.re + z.im * z.im;
+    }
+    return qReal(Math.sqrt(sumSq));
+  }
+  if (fn === 'elem' && evalArgs.length === 3 && isMatrixLike(evalArgs[0])) {
+    const sm = toSymMatrix(evalArgs[0]);
+    const r = asScalar(evalArgs[1]).val.re;
+    const colIdx = asScalar(evalArgs[2]).val.re;
+    const d = matDims(sm);
+    if (!Number.isInteger(r) || !Number.isInteger(colIdx) || r < 1 || r > d.rows || colIdx < 1 || colIdx > d.cols) {
+      throw new Error(`Indeks (${r}, ${colIdx}) poza zakresem macierzy ${d.rows}×${d.cols}`);
+    }
+    return wrapSymScalar(sm[r - 1][colIdx - 1]);
+  }
+  if (fn === 'msolve' && evalArgs.length === 2 && isMatrixLike(evalArgs[0]) && isMatrixLike(evalArgs[1])) {
+    return wrapSymMatrix(symMatSolve(toSymMatrix(evalArgs[0]), toSymMatrix(evalArgs[1])));
+  }
+  if (fn === 'cramer' && evalArgs.length === 2 && isMatrixLike(evalArgs[0]) && isMatrixLike(evalArgs[1])) {
+    const cr = symMatCramer(toSymMatrix(evalArgs[0]), toSymMatrix(evalArgs[1]));
+    return {
+      kind: 'cramer',
+      det: cr.det,
+      colDets: cr.colDets,
+      x: cr.x,
+      matrix: cr.x.map((v) => [v]),
+    };
+  }
+  if (fn === 'parallel' && evalArgs.some((a) => a.kind === 'symbolic')) {
+    if (evalArgs.length < 2) throw new Error('parallel wymaga min. 2 argumentów');
+    let acc = toSymScalar(evalArgs[0]);
+    for (let i = 1; i < evalArgs.length; i++) {
+      acc = symParallel(acc, toSymScalar(evalArgs[i]));
+    }
+    return wrapSymScalar(acc);
+  }
+  if (fn === 'vdiv' && evalArgs.length === 3 && evalArgs.some((a) => a.kind === 'symbolic')) {
+    const uS = toSymScalar(evalArgs[0]);
+    const z1 = toSymScalar(evalArgs[1]);
+    const zt = toSymScalar(evalArgs[2]);
+    return wrapSymScalar(symMul(uS, symDiv(z1, zt)));
+  }
+  if (fn === 'idiv' && evalArgs.length === 3 && evalArgs.some((a) => a.kind === 'symbolic')) {
+    const iS = toSymScalar(evalArgs[0]);
+    const zb = toSymScalar(evalArgs[1]);
+    const zo = toSymScalar(evalArgs[2]);
+    return wrapSymScalar(symMul(iS, symDiv(zo, symAdd(zb, zo))));
+  }
+  if (fn === 'abcd_series' && evalArgs.length === 1) {
+    const Z = toSymScalar(evalArgs[0]);
+    return wrapSymMatrix([
+      [symOne(), Z],
+      [symZero(), symOne()],
+    ]);
+  }
+  if (fn === 'abcd_shunt' && evalArgs.length === 1) {
+    const Y = toSymScalar(evalArgs[0]);
+    return wrapSymMatrix([
+      [symOne(), symZero()],
+      [Y, symOne()],
+    ]);
+  }
+  if (fn === 'conj' && evalArgs.length === 1 && evalArgs[0].kind === 'symbolic') {
+    return wrapSymScalar(symConj(evalArgs[0].rat));
+  }
+  if (fn === 'conj' && evalArgs.length === 1 && isMatrixLike(evalArgs[0])) {
+    const sm = toSymMatrix(evalArgs[0]);
+    return wrapSymMatrix(symMatTranspose(symMatConjTranspose(sm)));
   }
 
   const sc = (i: number) => asScalar(evalArgs[i]);
@@ -755,6 +1406,7 @@ function evalCall(
   if (fn === 'exp') return q(cExp(sc(0).val), DIM_NONE);
   if (fn === 'ln' || fn === 'log') return q(cLn(sc(0).val), DIM_NONE);
   if (fn === 'log10') return q(cDiv(cLn(sc(0).val), c(Math.LN10, 0)), DIM_NONE);
+  if (fn === 'db') return qReal(20 * Math.log10(Math.max(1e-15, cAbs(sc(0).val))), DIM_NONE);
   if (fn === 'sin') return q(cSin(sc(0).val), DIM_NONE);
   if (fn === 'cos') return q(cCos(sc(0).val), DIM_NONE);
   if (fn === 'tan' || fn === 'tg') return q(cTan(sc(0).val), DIM_NONE);
@@ -770,6 +1422,23 @@ function evalCall(
   if (fn === 'round') return qReal(Math.round(sc(0).val.re));
   if (fn === 'min') return qReal(Math.min(...evalArgs.map((a) => asScalar(a).val.re)));
   if (fn === 'max') return qReal(Math.max(...evalArgs.map((a) => asScalar(a).val.re)));
+
+  // Implicit multiplication fallback for scalar/symbolic/matrix variables followed by `(expr)`, e.g. `a(b+c)`
+  if (evalArgs.length === 1 && rawName in env) {
+    const entry = env[rawName];
+    if (entry.kind === 'scalar' || entry.kind === 'symbolic' || isMatrixLike(entry)) {
+      const argVal = evalArgs[0];
+      if (isMatrixLike(entry) || isMatrixLike(argVal)) {
+        return evalMatrixBinary('*', entry, argVal);
+      }
+      if (entry.kind === 'symbolic' || argVal.kind === 'symbolic') {
+        return evalSymbolicBinary('*', entry, argVal);
+      }
+      const l = asScalar(entry);
+      const r = asScalar(argVal);
+      return q(cMul(l.val, r.val), dimMul(l.dim, r.dim));
+    }
+  }
 
   throw new Error(`Nieznana funkcja "${rawName}"`);
 }
@@ -799,15 +1468,59 @@ function solveLinearSystemAst(
       : eq
   );
 
+  const evalResSym = (xVec: SymRat[]): SymRat[] => {
+    const localEnv: Record<string, EvalValue> = { ...env };
+    for (let j = 0; j < n; j++) localEnv[vars[j]] = wrapSymScalar(xVec[j]);
+    return residuals.map((r) => toSymScalar(evalAst(r, localEnv, circuitBindings, true)));
+  };
+
+  // Detect whether any residual evaluates symbolically (e.g. contains s, R, L, C)
+  let useSymbolic = false;
+  const zeros = new Array<Complex>(n).fill(C_ZERO);
+  let f0: Complex[] = [];
+  try {
+    const localEnv0: Record<string, EvalValue> = { ...env };
+    for (let j = 0; j < n; j++) localEnv0[vars[j]] = q(C_ZERO);
+    const vals0 = residuals.map((r) => evalAst(r, localEnv0, circuitBindings, false));
+    if (vals0.some((v) => v.kind === 'symbolic')) {
+      useSymbolic = true;
+    } else {
+      f0 = vals0.map((v) => asScalar(v).val);
+    }
+  } catch {
+    useSymbolic = true;
+  }
+
+  if (useSymbolic) {
+    const symZeros = Array.from({ length: n }, () => symZero());
+    const sf0 = evalResSym(symZeros);
+    const sb: SymMatrix = sf0.map((v) => [symNeg(v)]);
+    const sA: SymMatrix = Array.from({ length: n }, () => Array.from({ length: n }, () => symZero()));
+    for (let j = 0; j < n; j++) {
+      const ej = symZeros.slice();
+      ej[j] = symOne();
+      const sfj = evalResSym(ej);
+      for (let i = 0; i < n; i++) {
+        sA[i][j] = symSub(sfj[i], sf0[i]);
+      }
+    }
+    const solMat = symMatSolve(sA, sb);
+    const entries: SolutionSetValue['entries'] = vars.map((name, i) => {
+      const rat = solMat[i][0];
+      const num = symToComplex(rat);
+      if (num) return { name, val: num };
+      return { name, val: C_ZERO, symbolicLatex: symToLatex(rat), symRat: rat };
+    });
+    return { kind: 'solutions', entries };
+  }
+
+  // Numeric fast path: F(0) = -b
   const evalRes = (xVec: Complex[]): Complex[] => {
     const localEnv: Record<string, EvalValue> = { ...env };
     for (let j = 0; j < n; j++) localEnv[vars[j]] = q(xVec[j]);
     return residuals.map((r) => asScalar(evalAst(r, localEnv, circuitBindings)).val);
   };
 
-  // F(0) = -b
-  const zeros = new Array<Complex>(n).fill(C_ZERO);
-  const f0 = evalRes(zeros);
   const b = f0.map(cNeg);
 
   // Column j of A: F(e_j) - F(0)
@@ -835,6 +1548,200 @@ function solveLinearSystemAst(
     kind: 'solutions',
     entries: vars.map((name, i) => ({ name, val: sol.x[i] })),
   };
+}
+
+/* ============================================================================
+ * Univariate s-Domain Extractor & Symbolic AST Differentiation Helpers
+ * ========================================================================== */
+
+function extractUnivariateS(
+  node: AstNode,
+  env: Record<string, EvalValue>,
+  circuitBindings?: CircuitBindings
+): { num: number[]; den: number[] } {
+  const val = evalAst(node, env, circuitBindings, true);
+  if (val.kind === 'scalar' && cIsReal(val.val, 1e-8)) {
+    return { num: [val.val.re], den: [1] };
+  }
+  if (val.kind === 'symbolic') {
+    const uni = symToUnivariateFloat(val.rat, 's');
+    if (uni) return uni;
+    throw new Error('Funkcja musi zależeć wyłącznie od zmiennej s o współczynnikach rzeczywistych (podstaw pozostałe parametry przez subs)');
+  }
+  throw new Error('Oczekiwano wymiernej funkcji operatorowej F(s)');
+}
+
+function astNum(v: number): AstNode {
+  return { type: 'number', value: v };
+}
+
+function isAstNum(n: AstNode, v: number): boolean {
+  return n.type === 'number' && !n.imag && Math.abs(n.value - v) < 1e-12;
+}
+
+function diffAst(node: AstNode, v: string): AstNode {
+  switch (node.type) {
+    case 'number':
+      return astNum(0);
+    case 'ident':
+      return astNum(node.name === v ? 1 : 0);
+    case 'unary':
+      return { type: 'unary', op: node.op, arg: diffAst(node.arg, v) };
+    case 'binary': {
+      const { op, left: u, right: w } = node;
+      if (op === '+' || op === '-') {
+        return { type: 'binary', op, left: diffAst(u, v), right: diffAst(w, v) };
+      }
+      if (op === '*') {
+        return {
+          type: 'binary',
+          op: '+',
+          left: { type: 'binary', op: '*', left: diffAst(u, v), right: w },
+          right: { type: 'binary', op: '*', left: u, right: diffAst(w, v) },
+        };
+      }
+      if (op === '/') {
+        return {
+          type: 'binary',
+          op: '/',
+          left: {
+            type: 'binary',
+            op: '-',
+            left: { type: 'binary', op: '*', left: diffAst(u, v), right: w },
+            right: { type: 'binary', op: '*', left: u, right: diffAst(w, v) },
+          },
+          right: { type: 'binary', op: '^', left: w, right: astNum(2) },
+        };
+      }
+      if (op === '^') {
+        if (u.type === 'ident' && u.name === 'e') {
+          return {
+            type: 'binary',
+            op: '*',
+            left: { type: 'call', name: 'exp', args: [w] },
+            right: diffAst(w, v),
+          };
+        }
+        if (w.type === 'number' && !w.imag) {
+          return {
+            type: 'binary',
+            op: '*',
+            left: {
+              type: 'binary',
+              op: '*',
+              left: astNum(w.value),
+              right: { type: 'binary', op: '^', left: u, right: astNum(w.value - 1) },
+            },
+            right: diffAst(u, v),
+          };
+        }
+      }
+      throw new Error(`Nieobsługiwany operator "${op}" w diff(...)`);
+    }
+    case 'call': {
+      const fn = node.name.toLowerCase();
+      if (node.args.length !== 1) throw new Error(`diff(...) nie obsługuje funkcji "${node.name}"`);
+      const u = node.args[0];
+      const du = diffAst(u, v);
+      if (fn === 'exp') {
+        return { type: 'binary', op: '*', left: { type: 'call', name: 'exp', args: [u] }, right: du };
+      }
+      if (fn === 'sin') {
+        return { type: 'binary', op: '*', left: { type: 'call', name: 'cos', args: [u] }, right: du };
+      }
+      if (fn === 'cos') {
+        return {
+          type: 'binary',
+          op: '*',
+          left: { type: 'unary', op: '-', arg: { type: 'call', name: 'sin', args: [u] } },
+          right: du,
+        };
+      }
+      if (fn === 'ln' || fn === 'log') {
+        return { type: 'binary', op: '/', left: du, right: u };
+      }
+      if (fn === 'sqrt') {
+        return {
+          type: 'binary',
+          op: '/',
+          left: du,
+          right: { type: 'binary', op: '*', left: astNum(2), right: { type: 'call', name: 'sqrt', args: [u] } },
+        };
+      }
+      throw new Error(`diff(...) nie obsługuje funkcji "${node.name}"`);
+    }
+    default:
+      throw new Error('Nieprawidłowe wyrażenie w diff(...)');
+  }
+}
+
+function simplifyAst(node: AstNode): AstNode {
+  if (node.type === 'unary') {
+    const a = simplifyAst(node.arg);
+    if (isAstNum(a, 0)) return astNum(0);
+    if (node.op === '+') return a;
+    if (a.type === 'number' && !a.imag) return astNum(-a.value);
+    if (a.type === 'unary' && a.op === '-') return a.arg;
+    return { type: 'unary', op: '-', arg: a };
+  }
+  if (node.type === 'call') {
+    return { type: 'call', name: node.name, args: node.args.map(simplifyAst) };
+  }
+  if (node.type !== 'binary') return node;
+
+  const l = simplifyAst(node.left);
+  const r = simplifyAst(node.right);
+  const op = node.op;
+
+  if (l.type === 'number' && r.type === 'number' && !l.imag && !r.imag && !l.unit && !r.unit) {
+    if (op === '+') return astNum(l.value + r.value);
+    if (op === '-') return astNum(l.value - r.value);
+    if (op === '*') return astNum(l.value * r.value);
+    if (op === '/' && Math.abs(r.value) > 1e-12 && Number.isInteger(l.value / r.value)) return astNum(l.value / r.value);
+    if (op === '^') return astNum(Math.pow(l.value, r.value));
+  }
+  if (op === '+') {
+    if (isAstNum(l, 0)) return r;
+    if (isAstNum(r, 0)) return l;
+    if (r.type === 'unary' && r.op === '-') return simplifyAst({ type: 'binary', op: '-', left: l, right: r.arg });
+    if (r.type === 'number' && !r.imag && r.value < 0) return { type: 'binary', op: '-', left: l, right: astNum(-r.value) };
+  }
+  if (op === '-') {
+    if (isAstNum(r, 0)) return l;
+    if (isAstNum(l, 0)) return simplifyAst({ type: 'unary', op: '-', arg: r });
+    if (r.type === 'unary' && r.op === '-') return simplifyAst({ type: 'binary', op: '+', left: l, right: r.arg });
+  }
+  if (op === '*') {
+    if (isAstNum(l, 0) || isAstNum(r, 0)) return astNum(0);
+    if (isAstNum(l, 1)) return r;
+    if (isAstNum(r, 1)) return l;
+    if (isAstNum(l, -1)) return simplifyAst({ type: 'unary', op: '-', arg: r });
+    if (isAstNum(r, -1)) return simplifyAst({ type: 'unary', op: '-', arg: l });
+    // Move numeric factor to the left for clean LaTeX: exp(-4t) * (-4) -> -4 * exp(-4t)
+    if (r.type === 'number' && !r.imag && l.type !== 'number') {
+      if (r.value < 0) return simplifyAst({ type: 'unary', op: '-', arg: { type: 'binary', op: '*', left: astNum(-r.value), right: l } });
+      return { type: 'binary', op: '*', left: r, right: l };
+    }
+    if (l.type === 'number' && !l.imag && l.value < 0) {
+      return { type: 'unary', op: '-', arg: simplifyAst({ type: 'binary', op: '*', left: astNum(-l.value), right: r }) };
+    }
+    // Combine nested numeric factors: 2 * (-4 * exp(-4t)) -> -8 * exp(-4t)
+    if (l.type === 'number' && !l.imag && r.type === 'unary' && r.op === '-') {
+      return simplifyAst({ type: 'unary', op: '-', arg: simplifyAst({ type: 'binary', op: '*', left: l, right: r.arg }) });
+    }
+    if (l.type === 'number' && !l.imag && r.type === 'binary' && r.op === '*' && r.left.type === 'number' && !r.left.imag) {
+      return simplifyAst({ type: 'binary', op: '*', left: astNum(l.value * r.left.value), right: r.right });
+    }
+  }
+  if (op === '/') {
+    if (isAstNum(l, 0)) return astNum(0);
+    if (isAstNum(r, 1)) return l;
+  }
+  if (op === '^') {
+    if (isAstNum(r, 0)) return astNum(1);
+    if (isAstNum(r, 1)) return l;
+  }
+  return { type: 'binary', op, left: l, right: r };
 }
 
 /* ============================================================================
@@ -878,6 +1785,11 @@ function solveSingleEquation(
       if (!Number.isFinite(r)) return;
       const fr = f(r);
       if (!Number.isFinite(fr) || Math.abs(fr) > 1e-5) return;
+      // Reject flat asymptotic underflow regions (e.g. exp(-x) == 0 for x >= 50)
+      const probe = Math.max(0.1, Math.abs(r) * 0.05);
+      const fl = f(r - probe);
+      const fh = f(r + probe);
+      if (Math.abs(fl) < 1e-11 && Math.abs(fh) < 1e-11) return;
       if (!roots.some((ex) => Math.abs(ex - r) < 1e-5)) {
         roots.push(Math.abs(r) < 1e-11 ? 0 : r);
       }
@@ -1025,10 +1937,30 @@ function formatEvalValue(
     }
 
     case 'matrix': {
-      const rowsTex = val.rows
-        .map((r) => r.map((z) => fmtComplexRectLatex(z)).join(' & '))
-        .join(' \\\\ ');
-      return { primary: `\\begin{bmatrix} ${rowsTex} \\end{bmatrix}` };
+      return { primary: complexMatToLatex(val.rows) };
+    }
+
+    case 'symbolic': {
+      return { primary: symToLatex(val.rat) };
+    }
+
+    case 'sym_matrix': {
+      return { primary: symMatToLatex(val.rows) };
+    }
+
+    case 'cramer': {
+      const details: string[] = [];
+      details.push(`W = ${symToLatex(val.det)}`);
+      const wParts = val.colDets.map((d, idx) => `W_{${idx + 1}} = ${symToLatex(d)}`);
+      details.push(wParts.join(',\\quad '));
+      return {
+        primary: symMatToLatex(val.matrix),
+        details,
+      };
+    }
+
+    case 'sym_decl': {
+      return { primary: '' };
     }
 
     case 'func': {
@@ -1040,7 +1972,8 @@ function formatEvalValue(
 
     case 'solutions': {
       const parts = val.entries.map((e) => {
-        const nameTex = identToLatex(e.name);
+        const isComplex = e.symRat ? symHasImag(e.symRat) : !cIsReal(e.val, 1e-8);
+        const nameTex = identToLatex(e.name, isComplex);
         if (e.symbolicLatex) return `${nameTex} = ${e.symbolicLatex}`;
         const valTex = cIsReal(e.val, 1e-8)
           ? fmtNum(e.val.re, 5)

@@ -17,7 +17,7 @@ function Supply({ x, y, label }: { x: number; y: number; label: string }) {
   return <><circle cx={x} cy={y} r="16" className="course-symbol" /><Wire d={`M${x} ${y + 9}v-18m-5 5 5-5 5 5`} /><Label x={x - 28} y={y + 4}>{label}</Label></>;
 }
 
-export type FigureId = 'hydraulic' | 'loaded-rc' | 'line-cell' | 'bridge' | 'networks' | 'scattering' | 'ports' | 'sources' | 'arrows' | 'node' | 'star' | 'divider' | 'ladder' | 'meshes' | 'ac' | 'pulse' | 'switch';
+export type FigureId = 'hydraulic' | 'loaded-rc' | 'line-cell' | 'bridge' | 'networks' | 'scattering' | 'ports' | 'sources' | 'arrows' | 'node' | 'star' | 'divider' | 'ladder' | 'meshes' | 'meshes-4-ac' | 'ac' | 'pulse' | 'switch';
 export function Figure({ kind, shuntFirst = false, drawingOnly = false }: { kind: FigureId; shuntFirst?: boolean; drawingOnly?: boolean }) {
   let drawing: ReactNode;
   let caption: string;
@@ -114,6 +114,10 @@ export function Figure({ kind, shuntFirst = false, drawingOnly = false }: { kind
       caption = 'Dwa oczka ze strzałkami obiegu zgodnymi z ruchem wskazówek zegara: przez środkowy opornik R_w prąd I_1 płynie w dół, a prąd I_2 w górę.';
       drawing = <><Wire d="M65 135V48H314V135ZM188 48v87" /><Supply x={65} y={93} label="E" /><Resistor x={124} y={48} label="R₁" /><Resistor x={253} y={48} label="R₂" /><Resistor x={188} y={92} vertical label="Rw" /><Dot x={188} y={48} /><Dot x={188} y={135} /><Label x={124} y={100}>I₁ ↻</Label><Label x={257} y={100}>I₂ ↻</Label></>;
       break;
+    case 'meshes-4-ac':
+      caption = 'Cztery oczka AC z cewką L, kondensatorem C oraz dwoma źródłami prądowymi: brzegowym i_1(t) oraz wewnętrznym i_2(t) tworzącym superoczko III+IV.';
+      drawing = <FourMeshAcDrawing stage={0} />;
+      break;
     case 'ac':
       caption = 'Obwód prądu przemiennego: cały prąd przepływa najpierw przez kondensator C, a potem w węźle dzieli się między opornik R i cewkę L.';
       drawing = <><Wire d="M67 135V52H142M150 52H308V72M308 113V135H67M221 52v83M142 39v26m8-26v26M308 72c-18 0 -18 13 0 13c-18 0 -18 14 0 14c-18 0 -18 14 0 14" /><Supply x={67} y={94} label="E" /><Resistor x={221} y={94} vertical label="R" /><Label x={146} y={30}>C</Label><Label x={329} y={98}>L</Label><Dot x={221} y={52} /><Dot x={221} y={135} /></>;
@@ -127,7 +131,7 @@ export function Figure({ kind, shuntFirst = false, drawingOnly = false }: { kind
       drawing = <><Wire d="M42 138V19M32 130H350" />{[0, 1, 2, 3, 4].map(t => <Label key={t} x={42 + 69*t} y={150}>{t}</Label>)}<Label x={26} y={88}>2</Label><Label x={26} y={42}>4</Label><Label x={51} y={16}>u [V]</Label><Label x={350} y={152}>t [s]</Label><path d="M42 130V84H111L180 38H249V130H332" className="course-trace" /></>;
   }
   if (drawingOnly) return <>{drawing}</>;
-  return <figure className="course-figure"><svg viewBox="0 0 380 165" role="img" aria-label={caption}>{drawing}</svg><figcaption><CourseText text={caption} /></figcaption></figure>;
+  return <figure className="course-figure"><svg viewBox={kind === 'meshes-4-ac' ? '0 0 390 212' : '0 0 380 165'} role="img" aria-label={caption}>{drawing}</svg><figcaption><CourseText text={caption} /></figcaption></figure>;
 }
 
 export interface ResistorNetwork {
@@ -137,6 +141,74 @@ export interface ResistorNetwork {
   r1: number;
   r2: number;
   r3: number;
+}
+
+function CurrentSourceDouble({ x, y, down = false, label }: { x: number; y: number; down?: boolean; label: string }) {
+  return <>
+    <circle cx={x} cy={y} r="15" className="course-symbol" />
+    <circle cx={x} cy={y} r="11" fill="none" stroke="currentColor" strokeWidth="1.4" />
+    {down
+      ? <Wire d={`M${x} ${y - 8}v16m-4-5 4 5 4-5`} />
+      : <Wire d={`M${x} ${y + 8}v-16m-4 5 4-5 4 5`} />}
+    <Label x={x + 28} y={y + 4}>{label}</Label>
+  </>;
+}
+
+function FourMeshAcDrawing({ stage }: { stage: number }) {
+  return <>
+    {/* Top & bottom outer wires + middle horizontal + middle vertical */}
+    <Wire d="M72 32H320V192H72ZM72 112H320M196 32V52M196 94V192" />
+    {/* Capacitor plates on right-bottom (320, 112..192) */}
+    <rect x="310" y="146" width="20" height="12" fill="var(--bg-subtle)" stroke="none" />
+    <Wire d="M307 146h26M307 158h26" />
+    {/* Inductor coils on middle-top (196, 52..94) */}
+    <path d="M196 52c-16 0-16 14 0 14c-16 0-16 14 0 14c-16 0-16 14 0 14" fill="none" stroke="currentColor" strokeWidth="2" />
+    {/* Highlight overlays per interactive step */}
+    {stage === 2 && <>
+      <rect x="204" y="38" width="108" height="68" rx="6" fill="var(--accent-soft, rgba(59,130,246,0.14))" stroke="var(--accent)" strokeWidth="2" strokeDasharray="5 3" />
+      <rect x="174" y="122" width="44" height="62" rx="6" fill="rgba(245,158,11,0.16)" stroke="var(--amber, #d97706)" strokeWidth="2" />
+    </>}
+    {stage === 3 && (
+      <path d="M72 112V32H196V112Z" fill="var(--accent-soft, rgba(59,130,246,0.14))" stroke="var(--accent)" strokeWidth="3.2" strokeLinejoin="round" />
+    )}
+    {stage === 4 && <>
+      <path d="M72 192V112H320V192Z" fill="var(--accent-soft, rgba(59,130,246,0.12))" stroke="var(--accent)" strokeWidth="3.2" strokeLinejoin="round" />
+      <line x1="178" y1="136" x2="214" y2="168" stroke="var(--amber, #d97706)" strokeWidth="2.5" />
+      <line x1="214" y1="136" x2="178" y2="168" stroke="var(--amber, #d97706)" strokeWidth="2.5" />
+    </>}
+    {(stage === 5 || stage === 6) && (
+      <rect x="172" y="36" width="52" height="72" rx="6" fill="var(--accent-soft, rgba(59,130,246,0.16))" stroke="var(--accent)" strokeWidth="2" />
+    )}
+    {/* Components */}
+    <Supply x={72} y={72} label="e" />
+    <Resistor x={72} y={152} vertical label="" />
+    <Label x={44} y={156}>R₂</Label>
+    <Resistor x={134} y={112} label="R₁" />
+    <Resistor x={258} y={112} label="R₃" />
+    <CurrentSourceDouble x={320} y={72} label="i₁" />
+    <CurrentSourceDouble x={196} y={152} down label="i₂" />
+    <Label x={170} y={77}>L</Label>
+    <Label x={346} y={156}>C</Label>
+    {/* Target current i_m(t) arrow down through L */}
+    <path d="M210 38v22m-4-5 4 5 4-5" fill="none" stroke="var(--accent)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    <text x="229" y="53" textAnchor="middle" fill="var(--accent)" fontWeight="700" fontSize="13">iₘ(t)</text>
+    {/* Junction dots */}
+    <Dot x={196} y={32} /><Dot x={72} y={112} /><Dot x={196} y={112} /><Dot x={320} y={112} /><Dot x={196} y={192} />
+    {/* Mesh labels */}
+    <Label x={126} y={77}>I ↻</Label>
+    <Label x={258} y={77}>II ↻</Label>
+    <Label x={126} y={160}>III ↻</Label>
+    <Label x={258} y={160}>IV ↻</Label>
+  </>;
+}
+
+export function FourMeshAcFigure({ stage = 0, caption }: { stage?: number; caption: string }) {
+  return <figure className="course-figure">
+    <svg viewBox="0 0 390 212" role="img" aria-label={caption}>
+      <FourMeshAcDrawing stage={stage} />
+    </svg>
+    <figcaption><CourseText text={caption} /></figcaption>
+  </figure>;
 }
 
 export function ResistorNetworkFigure({ circuit }: { circuit: ResistorNetwork }) {

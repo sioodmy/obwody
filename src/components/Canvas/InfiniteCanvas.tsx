@@ -21,6 +21,8 @@ import {
   Type,
   Plus,
   Gauge,
+  Crosshair,
+  Sparkles,
 } from 'lucide-react';
 import {
   type ComponentKind,
@@ -42,8 +44,8 @@ import { solveCircuitAtOmega } from '../../engine/circuit/mna';
 import { computeMultiFreqRms, findCircuitProbeTarget } from '../../engine/circuit/probe';
 import { findWireInsertion, findParallelVoltmeter } from '../../engine/circuit/insertion';
 import { useCoarsePointer } from '../../hooks/useMediaQuery';
-
-const WELCOME_TIP_KEY = 'obwody_welcome_tip_dismissed_v1';
+import type { SolverTarget } from '../../engine/solver/types';
+import { describeComponentDirection } from '../../engine/solver/graphReduce';
 
 /** Finger movement (px) tolerated before a touch counts as a drag instead of a tap. */
 const TOUCH_SLOP = 8;
@@ -70,33 +72,19 @@ function isPointOnWireSegment(
   return Math.abs((px - ax) * dy - (py - ay) * dx) / Math.sqrt(lenSq) <= 1.0;
 }
 
-const TOOL_HINTS: Partial<Record<string, string>> = {
-  wire: 'Kliknij niebieską kropkę (pin) lub start, potem cel · X zmienia zakręt · Esc kończy',
-  resistor: 'Kliknij na kratkę, aby postawić Rezystor R · Tab lub PPM obraca · Shift = wstaw kilka',
-  inductor: 'Kliknij na kratkę, aby postawić Cewkę L · Tab lub PPM obraca · Shift = wstaw kilka',
-  capacitor: 'Kliknij na kratkę, aby postawić Kondensator C · Tab lub PPM obraca · Shift = wstaw kilka',
-  voltage_source: 'Kliknij, aby postawić Źródło napięciowe E (strzałka od − do +) · Tab obraca',
-  current_source: 'Kliknij, aby postawić Źródło prądowe J · Tab obraca',
-  vcvs: 'Kliknij, aby postawić źródło VCVS (nap. ster. napięciem) · element sterujący wybierzesz po prawej',
-  vccs: 'Kliknij, aby postawić źródło VCCS (prąd. ster. napięciem) · element sterujący wybierzesz po prawej',
-  ccvs: 'Kliknij, aby postawić źródło CCVS (nap. ster. prądem) · element sterujący wybierzesz po prawej',
-  cccs: 'Kliknij, aby postawić źródło CCCS (prąd. ster. prądem) · element sterujący wybierzesz po prawej',
-  switch_spst: 'Kliknij, aby postawić Klucz K (dwuklik przełącza stan, tryb t=0 ustawisz po prawej)',
-  switch_spdt: 'Kliknij, aby postawić Przełącznik 1 → 2',
-  ground: 'Kliknij na dolny przewód lub pin, aby podłączyć Masę GND (0 V)',
-  terminal: 'Kliknij, aby postawić Zacisk A lub B (do obliczenia R_AB, Thevenina, Nortona i P_max)',
-  voltmeter: 'Woltomierz: zaznacz element → „Zmierz U”, aby podłączyć równolegle · Wstawienie na przewodzie przerywa gałąź',
-  ammeter: 'Kliknij przewód, aby wstawić amperomierz szeregowo · Przewód zostanie rozcięty automatycznie',
-  math: 'Kliknij dowolne miejsce na planszy, aby wpisać wzór lub obliczenia',
-  plot: 'Kliknij dowolne miejsce, aby wstawić interaktywny wykres',
-  note: 'Kliknij dowolne miejsce, aby dodać notatkę tekstową',
-};
-
 interface InfiniteCanvasProps {
   store: WorkspaceStore;
   svgRef: React.RefObject<SVGSVGElement | null>;
   onOpenPresets?: () => void;
   onOpenHelp?: () => void;
+  solverActive?: boolean;
+  solverTarget?: SolverTarget;
+  pickingTarget?: boolean;
+  onCancelPickingTarget?: () => void;
+  onPickCanvasComponent?: (compId: string, explicitPick: boolean) => void;
+  onPickCanvasWire?: (wireId: string) => void;
+  onFlipTargetDirection?: () => void;
+  onQuickEditSolverComp?: (compId: string) => void;
 }
 
 type ContextMenuState =
@@ -136,6 +124,14 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
   svgRef,
   onOpenPresets,
   onOpenHelp,
+  solverActive = false,
+  solverTarget,
+  pickingTarget = false,
+  onCancelPickingTarget,
+  onPickCanvasComponent,
+  onPickCanvasWire,
+  onFlipTargetDirection,
+  onQuickEditSolverComp,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const { doc, tool, selection, simResult, laplaceResult, worksheetResult, methodsResult, diagnostics } = store;
@@ -178,13 +174,6 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
   const suppressContextMenuRef = useRef(false);
   const [starterDismissed, setStarterDismissed] = useState(false);
   const [diagDismissedSig, setDiagDismissedSig] = useState<string | null>(null);
-  const [welcomeTipDismissed, setWelcomeTipDismissed] = useState<boolean>(() => {
-    try {
-      return typeof window !== 'undefined' && localStorage.getItem(WELCOME_TIP_KEY) === '1';
-    } catch {
-      return true;
-    }
-  });
 
   // Reset empty-canvas starter card when user explicitly creates a new blank document
   const isDocEmpty =
@@ -876,13 +865,15 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
   const gridSpacing = GRID_SIZE * vp.zoom;
   const cursorStyle = spaceDown || tool === 'pan'
     ? 'grab'
-    : tool === 'wire' || draftWire
+    : pickingTarget
       ? 'crosshair'
-      : tool === 'math' || tool === 'note'
-        ? 'text'
-        : COMPONENT_TOOLS.has(tool)
-          ? 'copy'
-          : 'default';
+      : tool === 'wire' || draftWire
+        ? 'crosshair'
+        : tool === 'math' || tool === 'note'
+          ? 'text'
+          : COMPONENT_TOOLS.has(tool)
+            ? 'copy'
+            : 'default';
 
   const snapCurX = snapGrid(mouseWorld.x);
   const snapCurY = snapGrid(mouseWorld.y);
@@ -909,21 +900,12 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
   const parallelMeterPlacement = useMemo(() => selectedComp
     ? findParallelVoltmeter(doc.circuit, selectedComp.id) : null, [doc.circuit, selectedComp]);
 
-  const dismissWelcomeTip = () => {
-    setWelcomeTipDismissed(true);
-    try {
-      localStorage.setItem(WELCOME_TIP_KEY, '1');
-    } catch {
-      // ignore
-    }
-  };
-
   return (
     <div
       ref={containerRef}
       style={{
-        position: 'fixed',
-        inset: 'var(--canvas-top, 0px) 0 0',
+        position: 'absolute',
+        inset: 0,
         overflow: 'hidden',
         cursor: cursorStyle,
         backgroundColor: 'var(--bg-canvas)',
@@ -991,6 +973,11 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
                   onMouseEnter={() => setHoveredWireId(wire.id)}
                   onMouseLeave={() => setHoveredWireId(null)}
                   onPointerDown={(e) => {
+                    if (pickingTarget && e.button === 0 && !spaceDown) {
+                      e.stopPropagation();
+                      onPickCanvasWire?.(wire.id);
+                      return;
+                    }
                     if (tool !== 'select' || draftWire) return; // let canvas handle drawing, insertion and panning
                     if (e.button !== 0 || spaceDown || isExtraTouch(e)) return;
                     e.stopPropagation();
@@ -1140,6 +1127,14 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
               isSensedControl={sensedControlMap.get(comp.id) ?? null}
               onPointerDown={(e) => {
                 setContextMenu(null);
+                if (pickingTarget && e.button === 0 && !spaceDown) {
+                  e.stopPropagation();
+                  onPickCanvasComponent?.(comp.id, true);
+                  return;
+                }
+                if (solverActive && tool === 'select' && e.button === 0 && !spaceDown) {
+                  onPickCanvasComponent?.(comp.id, false);
+                }
                 startComponentDrag(comp.id, e);
               }}
               onPinPointerDown={(pinIdx, e) => {
@@ -1164,6 +1159,10 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
               }}
               onDoubleClickEdit={(e) => {
                 e.stopPropagation();
+                if (solverActive) {
+                  onQuickEditSolverComp?.(comp.id);
+                  return;
+                }
                 store.setSelection({ type: 'component', id: comp.id });
                 store.requestFocusValue();
               }}
@@ -1200,6 +1199,102 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
             laplacePreData={laplacePreData}
             vScaleOverride={voltageColorScale}
           />
+
+          {/* 5b2. Live Solver Target Halo & Clickable Direction Arrow directly on the Schematic */}
+          {solverActive && solverTarget && (() => {
+            if (solverTarget.kind === 'branch_current' || solverTarget.kind === 'branch_voltage') {
+              const tc = doc.circuit.components.find((c) => c.id === solverTarget.componentId);
+              if (!tc) return null;
+              const isVert = tc.rotation === 90 || tc.rotation === 270;
+              const isI = solverTarget.kind === 'branch_current';
+              const dirInfo = isI ? describeComponentDirection(tc, solverTarget.direction) : null;
+              const pillText = isI
+                ? `i_${tc.label} ${dirInfo!.arrow}`
+                : `u_${tc.label} ${solverTarget.polarity === 1 ? '+' : '−'}`;
+              const pillW = Math.max(54, pillText.length * 7.2 + 16);
+              const badgeX = isVert ? tc.x - pillW / 2 - 26 : tc.x;
+              const badgeY = isVert ? tc.y : tc.y + 34;
+
+              return (
+                <g key="solver_target_overlay">
+                  {/* Subtle teal halo around the target component */}
+                  <rect
+                    x={tc.x - (isVert ? 24 : 36)}
+                    y={tc.y - (isVert ? 36 : 24)}
+                    width={isVert ? 48 : 72}
+                    height={isVert ? 72 : 48}
+                    rx={10}
+                    fill="rgba(15, 118, 110, 0.09)"
+                    stroke="var(--teal)"
+                    strokeWidth={1.6}
+                    strokeDasharray="4 3"
+                    pointerEvents="none"
+                  />
+                  {/* Clickable target badge: 1 click flips arrow direction! */}
+                  <g
+                    transform={`translate(${badgeX}, ${badgeY})`}
+                    style={{ cursor: 'pointer' }}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      onFlipTargetDirection?.();
+                    }}
+                  >
+                    <title>Kliknij, aby odwrócić zwrot szukanej wielkości</title>
+                    <rect
+                      x={-pillW / 2}
+                      y={-11}
+                      width={pillW}
+                      height={22}
+                      rx={11}
+                      fill="var(--teal)"
+                    />
+                    <text
+                      x={0}
+                      y={3.5}
+                      textAnchor="middle"
+                      fontSize="10.5"
+                      fontWeight="700"
+                      fontFamily="var(--font-mono)"
+                      fill="#ffffff"
+                    >
+                      {pillText}
+                    </text>
+                  </g>
+                </g>
+              );
+            }
+            if (solverTarget.kind === 'node_voltage') {
+              const nd = simResult.nodes.find((n) => n.nodeId === solverTarget.nodeId);
+              if (!nd) return null;
+              return (
+                <g key="solver_node_overlay" transform={`translate(${nd.anchor.x}, ${nd.anchor.y})`} pointerEvents="none">
+                  <circle r={11} fill="rgba(15, 118, 110, 0.14)" stroke="var(--teal)" strokeWidth={1.8} />
+                  <rect x={-26} y={-30} width={52} height={18} rx={9} fill="var(--teal)" />
+                  <text x={0} y={-18} textAnchor="middle" fontSize="10" fontWeight="700" fontFamily="var(--font-mono)" fill="#ffffff">
+                    V({nd.name})
+                  </text>
+                </g>
+              );
+            }
+            return null;
+          })()}
+
+          {/* 5b3. Hover Highlight while Picking Target on Canvas */}
+          {pickingTarget && hoveredCompId && (() => {
+            const hc = doc.circuit.components.find((c) => c.id === hoveredCompId);
+            if (!hc || !['resistor', 'inductor', 'capacitor', 'terminal', 'voltage_source', 'current_source'].includes(hc.kind)) return null;
+            return (
+              <circle
+                cx={hc.x}
+                cy={hc.y}
+                r={34}
+                fill="rgba(15, 118, 110, 0.12)"
+                stroke="var(--teal)"
+                strokeWidth={2}
+                pointerEvents="none"
+              />
+            );
+          })()}
 
           {/* 5c. Active Hover Probe Reticle on Wire / Junction */}
           {probeTarget && (probeTarget.kind === 'wire' || probeTarget.kind === 'junction') && (
@@ -1373,17 +1468,52 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
         ))}
       </div>
 
+      {/* Floating Pick-Target Banner when user clicks "Wskaż na schemacie" */}
+      {pickingTarget && (
+        <div
+          className="chrome-bar solver-pick-banner"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <Crosshair size={14} style={{ color: 'var(--teal)', flexShrink: 0 }} />
+          <span>Kliknij element (<strong>R, L, C</strong>), przewód (<strong>węzeł</strong>) lub <strong>zacisk A/B</strong> na schemacie</span>
+          <button
+            type="button"
+            className="text-btn"
+            style={{ height: 24, fontSize: 11, padding: '0 8px' }}
+            onClick={() => onCancelPickingTarget?.()}
+          >
+            Anuluj
+          </button>
+        </div>
+      )}
+
       {/* Floating Quick-Action Pill above Selected Component or Wire */}
-      {selectedComp && tool === 'select' && (
+      {selectedComp && tool === 'select' && !pickingTarget && (
         <div
           className="chrome-bar selection-action-bar"
           style={{
             left: vp.x + selectedComp.x * vp.zoom,
-            top: Math.max(66, vp.y + selectedComp.y * vp.zoom - 52 * vp.zoom - 18),
+            top: Math.max(12, vp.y + selectedComp.y * vp.zoom - 52 * vp.zoom - 18),
           }}
           onPointerDown={(e) => e.stopPropagation()}
         >
           <span className="sel-action-label">{selectedComp.label}</span>
+          {['resistor', 'inductor', 'capacitor', 'terminal'].includes(selectedComp.kind) && !solverActive && (
+            <button
+              type="button"
+              className="sel-action-btn"
+              style={{ color: 'var(--accent)', fontWeight: 600 }}
+              title={`Rozwiąż krok po kroku dla ${selectedComp.label}`}
+              onClick={() => {
+                onPickCanvasComponent?.(selectedComp.id, false);
+                store.setAnalysisTab('solver');
+                store.setInspectorOpen(true);
+              }}
+            >
+              <Sparkles size={12.5} />
+              <span>Rozwiąż</span>
+            </button>
+          )}
           {parallelMeterPlacement && selectedComp.kind !== 'voltmeter' && (
             <button type="button" className="sel-action-btn"
               title="Podłącz woltomierz równolegle do tego elementu"
@@ -1459,7 +1589,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
             className="chrome-bar selection-action-bar"
             style={{
               left: vp.x + mid.x * vp.zoom,
-              top: Math.max(66, vp.y + mid.y * vp.zoom - 36),
+              top: Math.max(12, vp.y + mid.y * vp.zoom - 36),
             }}
             onPointerDown={(e) => e.stopPropagation()}
           >
@@ -1538,7 +1668,7 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
             <div>
               <h2>Pusty arkusz — od czego chcesz zacząć?</h2>
               <p>
-                Wybierz gotowy szkielet do szybkiej edycji albo zacznij stawiać elementy z górnego paska.
+                Wybierz gotowy szkielet do szybkiej edycji albo zacznij stawiać elementy z lewego panelu.
               </p>
             </div>
             <button
@@ -1855,67 +1985,32 @@ export const InfiniteCanvas: React.FC<InfiniteCanvasProps> = ({
         />
       )}
 
-      {/* Contextual 1-line guidance above bottom transport bar (active tool / wire drawing hint) */}
-      {(draftWire || TOOL_HINTS[tool]) ? (
+      {/* Contextual floating pill ONLY during active wire drawing or live wire-insertion preview */}
+      {(draftWire || placementTarget?.blockedReason || (placementTarget && tool !== 'voltmeter')) && (
         <div
-          className="chrome-bar"
+          className="chrome-bar canvas-live-pill"
           style={{
-            position: 'fixed',
+            position: 'absolute',
             left: '50%',
-            bottom: 52,
+            bottom: 14,
             transform: 'translateX(-50%)',
-            padding: '4px 12px',
+            padding: '5px 12px',
             fontFamily: 'var(--font-sans)',
             fontSize: 11.5,
-            color: 'var(--ink-muted)',
+            color: placementTarget?.blockedReason ? 'var(--danger)' : 'var(--ink-muted)',
             pointerEvents: 'none',
             zIndex: 15,
             whiteSpace: 'pre',
-            maxWidth: 'calc(100vw - 32px)',
+            maxWidth: 'calc(100% - 28px)',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
           }}
         >
           {draftWire
             ? 'Kliknij niebieską kropkę lub inny przewód, aby zakończyć · X zmienia zakręt · Esc przerywa'
-            : placementTarget?.blockedReason
-              ?? (placementTarget && tool !== 'voltmeter' ? 'Kliknij, aby wstawić w przewód · Obrót i rozcięcie połączenia są automatyczne · Shift = wstaw kilka'
-                : TOOL_HINTS[tool])}
+            : placementTarget?.blockedReason ??
+              'Kliknij, aby wstawić w przewód · Obrót i rozcięcie połączenia są automatyczne · Shift = wstaw kilka'}
         </div>
-      ) : (
-        !welcomeTipDismissed &&
-        !isDocEmpty && (
-          <div
-            className="chrome-bar welcome-tip-pill"
-            onPointerDown={(e) => e.stopPropagation()}
-          >
-            <span>
-              <strong>Podpowiedź:</strong> najedź myszką na element lub przewód, by zmierzyć U i I · kliknij element, by go zaznaczyć · dwuklik otwiera edycję · dwuklik na tło dodaje wzór
-            </span>
-            {onOpenHelp && (
-              <button
-                type="button"
-                className="text-btn active"
-                style={{ height: 22, fontSize: 11, padding: '0 7px', flexShrink: 0 }}
-                onClick={() => {
-                  dismissWelcomeTip();
-                  onOpenHelp();
-                }}
-              >
-                Jak zacząć?
-              </button>
-            )}
-            <button
-              type="button"
-              className="tool-btn"
-              style={{ width: 20, height: 20, flexShrink: 0 }}
-              title="Zamknij podpowiedź"
-              onClick={dismissWelcomeTip}
-            >
-              <X size={11} />
-            </button>
-          </div>
-        )
       )}
     </div>
   );

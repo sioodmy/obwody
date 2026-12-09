@@ -160,10 +160,10 @@ export const acAndMethodsChapters: Chapter[] = [
         metaphor:
           'Wyobraź sobie dwa sąsiednie podwórka oddzielone wspólnym płotem. Na lewym podwórku dzieci biegają w kółko zgodnie z ruchem wskazówek zegara, a na prawym też zgodnie z ruchem wskazówek zegara. Kiedy oba dzieciaki biegną obok siebie wzdłuż wspólnego płotu w środku, biegną w przeciwnych kierunkach! Dlatego prąd w środkowej gałęzi zawsze jest różnicą prądów obu oczek.',
         text: [
-          'Metoda prądów oczkowych (MPO) jest idealna do płaskich schematów z wieloma źródłami napięciowymi. W każdym osobnym oczku rysujemy wyobrażoną pętlę prądu oczkowego (najwygodniej wszystkie przyjąć zgodnie z ruchem wskazówek zegara – wtedy równania układają się niemal mechanicznie i trudno pomylić znaki).',
+          'Metoda prądów oczkowych (MPO) jest idealna do płaskich schematów z wieloma źródłami napięciowymi. W każdym osobnym „okienku” schematu rysujemy wyobrażoną pętlę prądu oczkowego (najwygodniej wszystkie przyjąć zgodnie z ruchem wskazówek zegara – wtedy równania układają się niemal mechanicznie i trudno pomylić znaki).',
           'Jeśli jakaś gałąź leży na zewnętrznej krawędzi schematu i należy tylko do jednego oczka, płynie przez nią po prostu prąd tego oczka. Jeśli natomiast opornik lub cewka stoją na granicy między dwoma oczkami, przechodzą przez nie dwa prądy oczkowe naraz – i przy jednakowym kierunku krążenia zawsze płyną przez tę wspólną gałąź naprzeciw siebie. W równaniu lewego oczka spadek na wspólnym elemencie wynosi Z_w(I₁ − I₂), a w prawym Z_w(I₂ − I₁).',
-          'Dzięki przyjęciu jednego kierunku krążenia (zawsze w prawo, czyli jak wskazówki zegara) równanie dla każdego oczka piszesz z automatu: (suma wszystkich oporów wokół oczka) · (własny prąd) MINUS (opór wspólny) · (prąd sąsiada) = suma sił elektromotorycznych podnoszących napięcie w kierunku obiegu.',
-          'A co, gdy w oczku stoi idealne źródło prądowe? Jeśli leży na zewnętrznym brzegu, to za darmo daje nam gotowy prąd tego oczka (I_k = ±J)! Jeśli leży na wspólnej granicy między dwoma oczkami, wymusza znaną różnicę ich prądów (na przykład I₁ − I₂ = J), a drugie równanie uzyskujemy z obejścia obu sąsiednich oczek razem jako jednego dużego superoczka, omijając gałąź z tym źródłem.',
+          'Dzięki przyjęciu jednego kierunku krążenia (zawsze w prawo, czyli jak wskazówki zegara) równanie dla każdego oczka piszesz z automatu: (suma wszystkich oporów wokół oczka) · (własny prąd) MINUS (opór wspólny) · (prąd sąsiada) = suma sił elektromotorycznych popychających prąd w kierunku obiegu (czyli przechodzisz przez źródło od minusa do plusa, zgodnie ze strzałką źródła napięcia).',
+          'A co, gdy w oczku stoi idealne źródło prądowe albo cewka i kondensator? Gdy źródło prądowe leży na zewnętrznym brzegu, daje gotowy prąd tego oczka (I_k = ±J), a gdy siedzi na granicy między dwoma oczkami, wymusza różnicę ich prądów i tworzy superoczko. Natomiast cewki i kondensatory przy prądzie sinusoidalnym zamieniasz na impedancje z jednostką j i liczysz dokładnie według tego samego schematu – pełny przykład „od zera” zobaczysz w kolejnej lekcji.',
         ],
         formula: String.raw`(Z_1+Z_w)I_1-Z_w I_2=E_1`,
         formulaNotes: [
@@ -183,29 +183,30 @@ export const acAndMethodsChapters: Chapter[] = [
       },
       {
         id: 'oczka-ze-zrodlem',
-        title: 'Źródło prądowe w oczku AC',
+        title: 'MPO w AC: skąd to j, cewki i superoczko',
         metaphor:
-          'Jeśli w jednym z oczek stoi na brzegu źródło prądowe, to masz prezent od autora zadania: zamiast pisać układ dwóch równań z dwiema niewiadomymi, od razu dostajesz pierwszą niewiadomą na tacy i zostaje Ci tylko jedno proste równanie z jedną niewiadomą.',
+          'Skąd w ogóle w zadaniach z cewką i kondensatorem biorą się liczby zespolone z „j”? W obwodzie AC wszystkie prądy i napięcia to falujące sinusoidy – jedna fala może mieć szczyt teraz, a druga ćwierć okresu wcześniej (o 90°). Zwykła liczba na osi nie potrafi zapisać jednocześnie wysokości fali i jej przesunięcia w czasie, więc zamiast jednej liczby używamy strzałki na płaszczyźnie (x, y). Całe to straszne „j” to nie żadna czarna magia, tylko pionowa oś wykresu – znak mówiący „obróć strzałkę o 90° w lewo”.',
         text: [
-          'W obwodach prądu przemiennego (AC) z elementami R, L i C metoda prądów oczkowych wygląda identycznie jak dla prądu stałego – jedyna różnica polega na tym, że najpierw zamieniasz cewki na impedancje jωL, a kondensatory na −j/(ωC) i potem liczysz na liczbach zespolonych.',
-          'Gdy na zewnętrznej krawędzi jednego z oczek widzisz idealne źródło prądowe (na przykład J = 2 A), nie wolno pisać dla tego oczka zwykłego równania KVL (bo nie znasz napięcia na idealnym źródle prądowym!). Zamiast tego korzystasz z tego, że prąd krawędzi należy wyłącznie do tego jednego oczka, więc I₁ = 2 A (lub −2 A, jeśli strzałka źródła jest skierowana przeciwnie do obiegu oczka).',
-          'W sąsiednim oczku zostaje wtedy już tylko jedna niewiadoma I₂. Piszesz dla niego zwykłe równanie II prawa Kirchhoffa (KVL), podstawiasz znane I₁ i rozwiązujesz równanie jednym dzieleniem liczb zespolonych.',
-          'Na końcu uważnie policz napięcie na wspólnej gałęzi: najpierw wybierz, gdzie chcesz mieć plus miernika (np. u góry wspólnej cewki), potem znajdź prąd wpływający do tego plusa (np. I₁ − I₂, jeśli I₁ płynie w dół przez cewkę, a I₂ w górę) i dopiero ten prąd pomnóż przez impedancję cewki Z_L.',
+          'Kiedy na schemacie widzisz e(t) = √2·sin(10t) albo i₁(t) = 3√2·sin(10t + π/2), nie liczysz równań różniczkowych na sinusach, tylko robisz prostą zamianę na wskazy RMS. Dzielisz amplitudę przed sinusem przez √2 (bo w AC liczymy wartości skuteczne) i patrzysz na kąt po „10t”: brak kąta (0°) to strzałka poziomo w prawo (zwykła liczba, np. E = 1 V, I₂ = 4 A), a kąt +π/2 (+90°) obraca strzałkę pionowo w górę, więc dopisujesz „j” (I₁ = j3 A).',
+          'A dlaczego cewka L i kondensator C też dostają „j”? Cewka reaguje na zmianę prądu (u_L = L · di/dt). Pochodna sinusa to kosinus, czyli ten sam sinus przesunięty o +90° i przemnożony przez prędkość kręcenia ω = 10 rad/s. Dlatego cewka staje się zwykłym „opornikiem zespolonym” Z_L = jωL (z plusem!). Kondensator działa odwrotnie (całkuje prąd), więc opóźnia o −90° i ma Z_C = 1/(jωC) = −j/(ωC). Pamiętaj: 1/j zawsze daje −j, a j · j = j² = −1 (dwa obroty o 90° to obrót o 180°, czyli minus).',
+          'Gdy już wszystkie cewki i kondensatory są liczbami typu j6 Ω czy −j0,5 Ω, układasz MPO dokładnie tak samo jak w prądzie stałym! Idealne źródło prądowe na zewnętrznym brzegu oczka daje Ci od razu prąd tego oczka (np. I_{II} = −I₁, jeśli strzałka źródła idzie pod prąd naszego obiegu zegarowego).',
+          'Co jednak, gdy źródło prądowe stoi w środku, między dwoma oczkami (jak i₂ między oczkami III i IV)? Wtedy nie znasz napięcia na tym źródle, więc NIE wolno pisać zwykłego równania KVL przez gałąź ze źródłem. Zamiast tego robisz dwa proste ruchy: (1) odczytujesz różnicę prądów obu oczek przy tym źródle (np. I_{III} − I_{IV} = I₂) oraz (2) łączysz oba sąsiednie oczka w jedno duże superoczko, obchodząc je dookoła zewnętrznym płotem i omijając środkowe źródło prądowe.',
         ],
-        formula: String.raw`(R+Z_C+Z_L)I_2-Z_L I_1=E_2,\qquad U_L=Z_L(I_1-I_2)`,
+        formula: String.raw`A\sqrt{2}\sin(\omega t+\varphi)\mapsto A(\cos\varphi+j\sin\varphi),\quad Z_L=j\omega L,\quad Z_C=\frac{-j}{\omega C},\quad j^2=-1`,
         formulaNotes: [
-          'I₁ [A] – pierwszy prąd oczkowy narzucony wprost przez zewnętrzne źródło prądowe (nie wymaga równania oczkowego).',
-          'I₂ [A] – jedyna szukana niewiadoma wyznaczana z równania KVL drugiego oczka.',
-          'U_L [V] – spadek napięcia na wspólnej cewce Z_L liczony od zacisku, do którego wpływa prąd I₁ − I₂.',
+          'A [A lub V] – wartość skuteczna RMS (amplituda podzielona przez √2); faza φ = 0° leży poziomo (Re), a φ = +90° pionowo w górę (+j).',
+          'Z_L = jωL [Ω] – cewka zamieniona na impedancję; ma +j, bo napięcie na cewce wyprzedza prąd o 90°.',
+          'Z_C = 1/(jωC) = −j/(ωC) [Ω] – kondensator zamieniony na impedancję; ma −j, bo 1/j = −j (napięcie spóźnia się za prądem o 90°).',
+          'j² = −1 – najważniejsza zasada rachunków: zawsze gdy w mnożeniu wyjdzie j · j (np. j6 · j3), zamieniasz j² na −1 (czyli j6 · j3 = −18!).',
         ],
-        tip: 'Upewnij się dwa razy co do kierunku źródła prądowego na brzegu! Jeśli twój obieg oczkowy idzie na lewej krawędzi w górę i strzałka źródła prądowego też celuje w górę, to I₁ = +J. Jeśli strzałka źródła celuje w dół, to I₁ = −J.',
+        tip: 'Nie próbuj wyobrażać sobie „prądu urojonego” jako czegoś nierealnego. Część rzeczywista i część z „j” to tylko dwie współrzędne (pozioma i pionowa) jednej kręcącej się wskazówki. Na samym końcu i tak robisz Pitagorasa √(Re² + Im²), żeby dostać prawdziwy rozmiar prądu, oraz arctan(Im/Re), żeby odczytać kąt przesunięcia w czasie.',
         problem:
-          'Oba oczka obchodzisz zgodnie z ruchem wskazówek zegara. Na lewej krawędzi stoi źródło prądowe narzucające I₁ = 2 A w górę (zgodnie z obiegiem). Wspólna gałąź to cewka Z_L = j2 Ω. Prawe oczko ma dodatkowo R = 4 Ω i kondensator Z_C = −j2 Ω (bez własnych źródeł). Oblicz wskaz prądu I₂ oraz napięcie górnego zacisku cewki względem dolnego.',
+          'Dwa oczka obchodzisz zgodnie z ruchem zegara. W lewym oczku na zewnętrznej krawędzi stoi źródło prądowe wymuszające I₁ = 2 A w górę (zgodnie z obiegiem). Wspólna gałąź to cewka Z_L = j2 Ω. Prawe oczko ma dodatkowo R = 4 Ω i kondensator Z_C = −j2 Ω (bez własnych źródeł). Oblicz wskaz prądu I₂ oraz napięcie na cewce z plusem u góry.',
         steps: [
-          'Ponieważ I₁ jest już znane (I₁ = 2 A), piszemy równanie tylko dla prawego oczka. Suma jego impedancji wynosi R + Z_C + Z_L = 4 − j2 + j2 = 4 Ω!',
-          'Równanie prawego oczka brzmi: 4I₂ − Z_L · I₁ = 0, czyli 4I₂ − j2 · 2 = 0. Przenosimy na drugą stronę: 4I₂ = j4, skąd od razu I₂ = j A.',
-          'Teraz wyznaczamy prąd płynący przez wspólną cewkę w dół (do dolnego zacisku od górnego, czyli konwencja odbiornikowa dla napięcia z plusem u góry): I_L = I₁ − I₂ = 2 − j A.',
-          'Mnożymy ten prąd przez impedancję cewki Z_L = j2 Ω: U_L = j2 · (2 − j) = j4 − 2j² = 2 + j4 V (pamiętaj, że j² = −1, więc −2j² = +2).',
+          'Ponieważ I₁ leży na brzegu z idealnym źródłem prądowym, nie piszemy dla lewego oczka równania KVL: od razu mamy I₁ = 2 A.',
+          'W prawym oczku sumujemy wszystkie impedancje po jego obwodzie: R + Z_C + Z_L = 4 − j2 + j2 = 4 Ω (cewka i kondensator zniosły się w tym szczególnym przykładzie).',
+          'Zapisujemy równanie prawego oczka: 4I₂ − Z_L · I₁ = 0, czyli 4I₂ − j2 · 2 = 0. Przenosimy: 4I₂ = j4, więc I₂ = j A.',
+          'Prąd przez wspólną cewkę w dół wynosi I_L = I₁ − I₂ = 2 − j A. Mnożymy przez Z_L = j2 Ω: U_L = j2 · (2 − j) = j4 − 2j² = 2 + j4 V (pamiętając, że j² = −1, więc −2j² = +2!).',
         ],
       },
       {

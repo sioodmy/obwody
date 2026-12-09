@@ -92,7 +92,7 @@ export const QuickHelpModal: React.FC<QuickHelpModalProps> = ({
                   <div>
                     <strong>Postaw elementy na planszy</strong>
                     <p>
-                      Kliknij element na górnym pasku (np. <strong>Źródło U</strong>, <strong>R</strong>, <strong>L</strong>, <strong>C</strong>) i kliknij na kratkę.
+                      Kliknij element w lewym panelu (np. <strong>Źródło U</strong>, <strong>Rezystor</strong>, <strong>Cewka</strong>, <strong>Kondensator</strong>) i kliknij na kratkę.
                       Przed kliknięciem możesz go obrócić klawiszem <kbd className="kbd-chip">Tab</kbd> lub prawym przyciskiem myszy.
                     </p>
                   </div>
@@ -327,7 +327,7 @@ export const QuickHelpModal: React.FC<QuickHelpModalProps> = ({
                     <strong>W zadaniu jest 230 V (wartość skuteczna RMS), a w źródle sinus jest „Amplituda Um”:</strong> dla sinusa <code>Um = U_RMS · √2</code>, więc wpisz <code>230*sqrt(2)</code> — albo zmień typ źródła na <strong>Wskaz RMS</strong> i wpisz po prostu <code>230</code>!
                   </li>
                   <li>
-                    <strong>Zgubiłeś się na planszy?</strong> Kliknij przycisk dopasowania widoku (ikona ramki w lewym dolnym rogu) albo przytrzymaj <kbd className="kbd-chip">Spację</kbd> i przesuń myszą.
+                    <strong>Zgubiłeś się na planszy?</strong> Kliknij przycisk dopasowania widoku (ikona ramki w prawym dolnym rogu paska stanu) albo przytrzymaj <kbd className="kbd-chip">Spację</kbd> i przesuń myszą.
                   </li>
                 </ul>
               </div>

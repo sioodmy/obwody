@@ -10,6 +10,8 @@ import {
   type WorksheetEvalResult,
 } from '../../engine/math/evaluator';
 import { parseMath } from '../../engine/math/ast';
+import { symEvalAtComplex, symToUnivariateFloat } from '../../engine/math/symbolic';
+import { factorDenominatorRoots, fpDeg, fpTrim } from '../../engine/polyExact';
 import { solveCircuitAtOmega } from '../../engine/circuit/mna';
 import { type Complex, C_ZERO, cAbs, cArgDeg, fmtNumPlain as fmtNum } from '../../engine/complex';
 
@@ -269,7 +271,11 @@ export const PlotBlockView: React.FC<PlotBlockViewProps> = React.memo(
               w: { kind: 'scalar', val: { re: w, im: 0 }, dim: { v: 0, a: 0, s: 0 } },
               omega: { kind: 'scalar', val: { re: w, im: 0 }, dim: { v: 0, a: 0, s: 0 } },
             });
-            if (ev.kind === 'scalar') zVal = ev.val;
+            if (ev.kind === 'scalar') {
+              zVal = ev.val;
+            } else if (ev.kind === 'symbolic') {
+              zVal = symEvalAtComplex(ev.rat, 's', { re: 0, im: w }) ?? C_ZERO;
+            }
           } catch {
             // ignore
           }
@@ -297,6 +303,21 @@ export const PlotBlockView: React.FC<PlotBlockViewProps> = React.memo(
       let poles: Array<{ re: number; im: number; multiplicity: number }> = [];
       let zeros: Array<{ re: number; im: number; multiplicity: number }> = [];
 
+      const groupsToPoints = (poly: number[]) => {
+        const trimmed = fpTrim(poly);
+        if (fpDeg(trimmed) < 1) return [];
+        const pts: Array<{ re: number; im: number; multiplicity: number }> = [];
+        for (const g of factorDenominatorRoots(trimmed)) {
+          if (!g.isComplex) {
+            pts.push({ re: g.alpha, im: 0, multiplicity: g.multiplicity });
+          } else {
+            pts.push({ re: g.alpha, im: g.beta, multiplicity: g.multiplicity });
+            pts.push({ re: g.alpha, im: -g.beta, multiplicity: g.multiplicity });
+          }
+        }
+        return pts;
+      };
+
       const lapMatch = targetExpr.match(/^laplace_([UIV])\s*\(\s*([^)]+)\s*\)$/i);
       if (lapMatch && laplaceResult?.ok) {
         const key = `${lapMatch[1].toUpperCase()}:${lapMatch[2].trim()}`;
@@ -304,6 +325,30 @@ export const PlotBlockView: React.FC<PlotBlockViewProps> = React.memo(
         if (sig) {
           poles = sig.poles;
           zeros = sig.zeros;
+        }
+      } else if (targetExpr) {
+        // Support symbolic s-domain rational expressions directly (e.g. H_s, U_L_s, (s+1)/(s^2+2*s+5))!
+        let resolvedSym = false;
+        try {
+          const ast = parseMath(targetExpr);
+          const ev = evalAst(ast, worksheetResult.env, undefined, true);
+          if (ev.kind === 'symbolic') {
+            const uni = symToUnivariateFloat(ev.rat, 's');
+            if (uni) {
+              poles = groupsToPoints(uni.den);
+              zeros = groupsToPoints(uni.num);
+              resolvedSym = true;
+            }
+          }
+        } catch {
+          // ignore
+        }
+        if (!resolvedSym && laplaceResult?.ok && laplaceResult.availableKeys.length > 0) {
+          const first = laplaceResult.signals[laplaceResult.availableKeys[0].key];
+          if (first) {
+            poles = first.poles;
+            zeros = first.zeros;
+          }
         }
       } else if (laplaceResult?.ok && laplaceResult.availableKeys.length > 0) {
         const first = laplaceResult.signals[laplaceResult.availableKeys[0].key];
@@ -319,7 +364,7 @@ export const PlotBlockView: React.FC<PlotBlockViewProps> = React.memo(
         ...all.map((p) => Math.max(Math.abs(p.re), Math.abs(p.im)))
       ) * 1.3;
       return { poles, zeros, maxExtent };
-    }, [plot, laplaceResult]);
+    }, [plot, laplaceResult, worksheetResult.env]);
 
     const toPath = (
       pts: Array<{ x: number; y: number }>,
@@ -598,14 +643,26 @@ export const PlotBlockView: React.FC<PlotBlockViewProps> = React.memo(
                   suggestions.push({ expr: `I(${cp.label})`, label: `I(${cp.label})` });
                 }
               } else if (plot.kind === 'bode') {
+                for (const [name, entry] of Object.entries(worksheetResult.env)) {
+                  if (entry.kind === 'symbolic' && symToUnivariateFloat(entry.rat, 's')) {
+                    suggestions.push({ expr: name, label: `|${name}(jω)|` });
+                  }
+                }
                 for (const cp of passives.slice(0, 5)) {
                   suggestions.push({ expr: `U(${cp.label})`, label: `|U(${cp.label})|` });
                   suggestions.push({ expr: `I(${cp.label})`, label: `|I(${cp.label})|` });
                 }
-              } else if (plot.kind === 'polezero' && laplaceResult?.ok) {
-                for (const k of laplaceResult.availableKeys.slice(0, 6)) {
-                  const [pref, tgt] = k.key.split(':');
-                  suggestions.push({ expr: `laplace_${pref}(${tgt})`, label: `${pref}(${tgt})` });
+              } else if (plot.kind === 'polezero') {
+                for (const [name, entry] of Object.entries(worksheetResult.env)) {
+                  if (entry.kind === 'symbolic' && symToUnivariateFloat(entry.rat, 's')) {
+                    suggestions.push({ expr: name, label: `${name}(s)` });
+                  }
+                }
+                if (laplaceResult?.ok) {
+                  for (const k of laplaceResult.availableKeys.slice(0, 6)) {
+                    const [pref, tgt] = k.key.split(':');
+                    suggestions.push({ expr: `laplace_${pref}(${tgt})`, label: `${pref}(${tgt})` });
+                  }
                 }
               }
 

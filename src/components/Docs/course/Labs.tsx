@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react';
+import { ExternalLink } from 'lucide-react';
+import { KatexMath } from '../../common/KatexMath';
 import { CourseText, renderSvgMath } from './CourseText';
-import { Figure } from './Figures';
+import { Figure, FourMeshAcFigure } from './Figures';
 import type { CourseId } from './lessons';
 
 const number = (v: number) => v.toLocaleString('pl-PL', { maximumFractionDigits: 3 });
@@ -170,5 +172,148 @@ export function RampExperiment() {
       <path d={paths[stage-1]} className="course-trace"/>
       <g fill="currentColor" fontSize="12"><text x="15" y="16">i [A]</text><text x="34" y="24">8</text><text x="34" y="80">4</text><text x="45" y="149">0</text><text x="156" y="149">2</text><text x="211" y="149">3</text><text x="266" y="149">4</text><text x="289" y="148">t [s]</text></g>
     </svg><figcaption>{['i(t) = 2tH(t)', 'i(t) = 2tH(t) − 2(t−2)H(t−2)', 'i(t) = 2tH(t) − 2(t−2)H(t−2) − 4H(t−3)'][stage-1]}</figcaption></figure>
+  </div>;
+}
+
+const meshAcStages = [
+  {
+    label: '1. Skąd te „j” i zespolone?',
+    caption: 'Zadanie z 4 oczkami AC: e(t) = √2 sin(10t) V, i_1(t) = 3√2 sin(10t + π/2) A, i_2(t) = 4√2 sin(10t) A, R_1 = 2 Ω, R_2 = R_3 = 1 Ω, L = 0,6 H, C = 0,2 F. Szukamy prądu i_m(t) przez cewkę w dół.',
+  },
+  {
+    label: '2. Dwa darmowe skróty',
+    caption: 'Niebieskie oczko II daje gotowe I_{II} = −I_1 = −j3 A (bo i_1 leży na brzegu). Pomarańczowe i_2 stoi między oczkami III i IV, więc narzuca różnicę I_{III} − I_{IV} = 4 A.',
+  },
+  {
+    label: '3. Równanie oczka I',
+    caption: 'Idziemy zgodnie z zegarem po lewym górnym oczku I: od minusa do plusa przez e(t), potem w dół przez cewkę L i w lewo przez opornik R_1.',
+  },
+  {
+    label: '4. Superoczko III + IV',
+    caption: 'Przekreślone źródło i_2 omijamy szerokim łukiem po zewnętrznym płocie oczek III i IV: przez R_2, R_1, R_3 i kondensator C.',
+  },
+  {
+    label: '5. Rachunki z „j” bez magii',
+    caption: 'Zostają tylko 2 równania z 2 niewiadomymi (I_I i I_{IV}). Wyliczamy I_I krok po kroku.',
+  },
+  {
+    label: '6. Wynik i powrót do sinusa',
+    caption: 'Prąd w cewce to różnica I_m = I_I − I_{II}. Na koniec zamieniamy strzałkę z „j” z powrotem na zwykłą falę i_m(t).',
+  },
+] as const;
+
+export function MeshAcDeepDive({ onOpenPreset }: { onOpenPreset?: (presetId: string, openAnalysis?: boolean) => void }) {
+  const [stage, setStage] = useState(1);
+  return <div className="course-lab">
+    <h3><CourseText text="Rozbudowane MPO krok po kroku (jak dla debila): 4 oczka, L, C i superoczko" /></h3>
+    <p><CourseText text="Klasyczne zadanie egzaminacyjne wygląda strasznie, bo miesza naraz sinusy, cewkę L, kondensator C, cztery oczka i dwa różne źródła prądowe. Klikaj kolejne kroki – zobaczysz dokładnie, co dzieje się na schemacie i dlaczego nigdzie nie ma żadnej czarnej magii z „j”." /></p>
+    <div className="course-stages">
+      {meshAcStages.map((s, idx) => (
+        <button
+          key={s.label}
+          type="button"
+          className={'docs-demo-btn' + (stage === idx + 1 ? ' active' : '')}
+          aria-pressed={stage === idx + 1}
+          onClick={() => setStage(idx + 1)}
+        >
+          {s.label}
+        </button>
+      ))}
+    </div>
+    <FourMeshAcFigure stage={stage} caption={meshAcStages[stage - 1].caption} />
+
+    {stage === 1 && (
+      <div>
+        <p><strong>Po co tu w ogóle liczby zespolone z „j”?</strong> W baterii DC prąd ma jedną liczbę (np. 4 A). Tutaj wszystkie sygnały to fale <CourseText text="sin(10t + φ)" /> o tej samej prędkości <CourseText text="ω = 10 rad/s" />. Jedna fala może być przesunięta względem drugiej o 90° (jedna ma szczyt, kiedy druga przechodzi przez zero!). Zwykłe dodanie 3 + 4 dałoby głupotę, bo szczyty nie wypadają w tym samym momencie.</p>
+        <p>Zamiast rysować wykresy sinusów, każdą falę zapisujemy jak <strong>wskazówkę zegara zatrzymaną w chwili startu</strong>: oś pozioma (zwykła liczba) to kierunek 0°, a oś pionowa (z literką <strong>j</strong>) to obrót o +90° w lewo. Tyle – <strong>j nie jest niczym urojonym, to po prostu znak „w górę na wykresie o 90°”</strong>.</p>
+        <ul>
+          <li><CourseText text="e(t) = √2 sin(10t) V -> dzielimy przez √2 (bo liczymy wartość skuteczną RMS), kąt 0° -> E = 1 V." /></li>
+          <li><CourseText text="i_2(t) = 4√2 sin(10t) A -> dzielimy przez √2, kąt 0° -> I_2 = 4 A." /></li>
+          <li><CourseText text="i_1(t) = 3√2 sin(10t + π/2) A -> długość 3, ale faza +π/2 (+90°) obraca strzałkę pionowo w górę -> I_1 = j3 A." /></li>
+          <li><CourseText text="Cewka L = 0,6 H: napięcie na cewce wyprzedza prąd o +90°, więc dostaje +j i rośnie z ω: Z_L = j·ω·L = j·10·0,6 = j6 Ω." /></li>
+          <li><CourseText text="Kondensator C = 0,2 F: robi odwrotnie (opóźnia o −90°): Z_C = 1/(j·ω·C) = 1/(j·10·0,2) = 1/(j2). Jak zniknąć j z mianownika? Zapamiętaj na zawsze: 1/j = −j (bo j·(−j) = −j² = +1). Czyli Z_C = −j0,5 Ω!" /></li>
+        </ul>
+      </div>
+    )}
+
+    {stage === 2 && (
+      <div>
+        <p><strong>Cztery oczka (I, II, III, IV) rysujemy zawsze zgodnie z ruchem zegara (↻).</strong> Normalnie dałoby to 4 równania z 4 niewiadomymi, ale dwa źródła prądowe robią nam ogromną przysługę:</p>
+        <ul>
+          <li><strong>Źródło na brzegu (<CourseText text="i_1" /> w oczku II):</strong> po prawej krawędzi płynie tylko i wyłącznie prąd oczka II. Nasz obieg zegarowy idzie tam <em>w dół</em>, a strzałka <CourseText text="i_1" /> celuje <em>w górę</em>. Dlatego nie piszemy żadnego równania dla oczka II, tylko od razu bierzemy: <KatexMath tex={String.raw`I_{II} = -I_1 = -j3\text{ A}`} /></li>
+          <li><strong>Źródło na granicy między oczkami (<CourseText text="i_2" /> między III i IV):</strong> przez środkową dolną gałąź oczko III idzie <em>w dół</em> (zgodnie ze strzałką <CourseText text="i_2" />), a oczko IV idzie <em>w górę</em> (przeciwnie). Dlatego ich różnica musi dać dokładnie prąd źródła: <KatexMath tex={String.raw`I_{III} - I_{IV} = I_2 = 4 \implies I_{III} = I_{IV} + 4`} /></li>
+          <li><strong>Co z tego wynika?</strong> Z 4 niewiadomych (<CourseText text="I_I, I_{II}, I_{III}, I_{IV}" />) tak naprawdę nie znamy już tylko <strong>dwóch</strong>: <CourseText text="I_I" /> oraz <CourseText text="I_{IV}" />!</li>
+        </ul>
+      </div>
+    )}
+
+    {stage === 3 && (
+      <div>
+        <p><strong>Idziemy palcem po oczku I zgodnie z zegarem</strong> i zapisujemy: <em>suma spadków napięć = siły elektromotoryczne popychające prąd</em>.</p>
+        <ol>
+          <li>Przez źródło <CourseText text="e(t)" /> idziemy w górę (zgodnie ze strzałką źródła) – po prawej stronie równania dajemy <CourseText text="+E = 1" />.</li>
+          <li>Przez cewkę <CourseText text="L" /> nasz obieg I idzie <em>w dół</em>, a sąsiad II <em>w górę</em>. Spadek to <CourseText text="Z_L(I_I − I_{II})" />:
+            <KatexMath tex={String.raw`j6\,(I_I - I_{II}) = j6\,(I_I - (-j3)) = j6\,I_I + j6 \cdot j3 = j6\,I_I - 18`} displayMode />
+            <span>Dlaczego +18 zmieniło się w <strong>−18</strong>? Bo <CourseText text="j · j = j^2 = -1" /> (dwa obroty o 90° to obrót o 180°, czyli minus!).</span>
+          </li>
+          <li>Przez <CourseText text="R_1" /> nasz obieg I idzie <em>w lewo</em>, a sąsiad III <em>w prawo</em>. Wstawiamy <CourseText text="I_{III} = I_{IV} + 4" />:
+            <KatexMath tex={String.raw`R_1\,(I_I - I_{III}) = 2\,(I_I - (I_{IV} + 4)) = 2\,I_I - 2\,I_{IV} - 8`} displayMode />
+          </li>
+          <li>Składamy całe oczko I i przerzucamy gołe liczby (−18 i −8) na prawą stronę:
+            <KatexMath tex={String.raw`(2 + j6)\,I_I - 2\,I_{IV} = 1 + 18 + 8 = 27`} displayMode />
+          </li>
+        </ol>
+      </div>
+    )}
+
+    {stage === 4 && (
+      <div>
+        <p><strong>Dlaczego robimy superoczko III + IV?</strong> Bo na idealnym źródle prądowym <CourseText text="i_2" /> w ogóle nie znamy napięcia! Gdybyśmy chcieli napisać osobne równanie dla oczka III albo IV, zatrzymalibyśmy się na <CourseText text="i_2" /> z nową niewiadomą <CourseText text="U_{i2}" />. Zamiast tego <strong>omijamy środkową gałąź z <CourseText text="i_2" /></strong> i robimy jedną dużą pętlę dookoła III + IV zgodnie z zegarem:</p>
+        <ol>
+          <li>W górę przez <CourseText text="R_2 = 1 Ω" /> (brzeg, należy tylko do III): <KatexMath tex={String.raw`1 \cdot I_{III} = I_{IV} + 4`} /></li>
+          <li>W prawo przez <CourseText text="R_1 = 2 Ω" /> (wspólny z oczkiem I): <KatexMath tex={String.raw`2\,(I_{III} - I_I) = 2\,(I_{IV} + 4 - I_I)`} /></li>
+          <li>W prawo przez <CourseText text="R_3 = 1 Ω" /> (wspólny z oczkiem II): <KatexMath tex={String.raw`1\,(I_{IV} - I_{II}) = I_{IV} - (-j3) = I_{IV} + j3`} /></li>
+          <li>W dół przez kondensator <CourseText text="Z_C = -j0,5 Ω" /> (brzeg, należy tylko do IV): <KatexMath tex={String.raw`-j0{,}5\,I_{IV}`} /></li>
+        </ol>
+        <p>W tej dużej pętli nie ma żadnych źródeł napięcia, więc suma = 0. Zbieramy wszystkie <CourseText text="I_I" />, <CourseText text="I_{IV}" /> i liczby:</p>
+        <KatexMath tex={String.raw`-2\,I_I + (1 + 2 + 1 - j0{,}5)\,I_{IV} + 4 + 8 + j3 = 0 \implies -2\,I_I + (4 - j0{,}5)\,I_{IV} = -12 - j3`} displayMode />
+      </div>
+    )}
+
+    {stage === 5 && (
+      <div>
+        <p><strong>Jak policzyć układ 2 równań z „j” i nie oszaleć?</strong> Z drugiego równania wyznaczamy <CourseText text="I_{IV}" /> (przenosimy <CourseText text="-2I_I" /> na prawo):</p>
+        <KatexMath tex={String.raw`I_{IV} = \frac{2\,I_I - 12 - j3}{4 - j0{,}5}`} displayMode />
+        <p>Wstawiamy to do pierwszego równania <CourseText text="(2 + j6)I_I - 2I_{IV} = 27" /> i żeby zniknął brzydki ułamek, mnożymy obustronnie przez <CourseText text="(4 - j0,5)" />. Policzmy uważnie iloczyn z pamięcią o <CourseText text="j^2 = -1" />:</p>
+        <KatexMath tex={String.raw`(2 + j6)(4 - j0{,}5) = 8 - j1 + j24 - j^2\cdot 3 = 8 + 3 + j23 = 11 + j23`} displayMode />
+        <p>Po wymnożeniu mamy już czyste równanie liniowe na jedną niewiadomą <CourseText text="I_I" />:</p>
+        <KatexMath tex={String.raw`(11 + j23)\,I_I - 2\,(2\,I_I - 12 - j3) = 27\,(4 - j0{,}5)`} displayMode />
+        <KatexMath tex={String.raw`(7 + j23)\,I_I = 84 - j19{,}5`} displayMode />
+        <p><strong>Jak podzielić przez liczbę z „j”?</strong> Mnożymy górę i dół przez tzw. sprzężenie (ten sam wyraz, tylko przeciwny znak przy j, czyli <CourseText text="7 - j23" />). Dzięki temu na dole znika j i zostaje zwykła liczba <CourseText text="7^2 + 23^2 = 578" />:</p>
+        <KatexMath tex={String.raw`I_I = \frac{(84 - j19{,}5)(7 - j23)}{7^2 + 23^2} = \frac{139{,}5 - j2068{,}5}{578} \approx 0{,}241 - j3{,}579\text{ A}`} displayMode />
+      </div>
+    )}
+
+    {stage === 6 && (
+      <div>
+        <p><strong>Ostatnia prosta: wyznaczamy <CourseText text="I_m" /> i wracamy do sinusa!</strong> Przez cewkę <CourseText text="L" /> strzałka <CourseText text="i_m" /> wskazuje <em>w dół</em>, czyli zgodnie z <CourseText text="I_I" /> i przeciwnie do <CourseText text="I_{II}" />:</p>
+        <KatexMath tex={String.raw`I_m = I_I - I_{II} = (0{,}241 - j3{,}579) - (-j3) = 0{,}241 - j0{,}579\text{ A}`} displayMode />
+        <p>Co to znaczy po ludzku? Wskazówka prądu leży w punkcie 0,241 w prawo i −0,579 w dół. Robimy dwa końcowe ruchy, żeby wrócić do funkcji czasu <CourseText text="i_m(t)" />:</p>
+        <ul>
+          <li><strong>Długość strzałki (wartość skuteczna RMS) z Pitagorasa:</strong> <KatexMath tex={String.raw`|I_m| = \sqrt{0{,}241^2 + (-0{,}579)^2} \approx 0{,}627\text{ A}`} /></li>
+          <li><strong>Kąt opóźnienia:</strong> <KatexMath tex={String.raw`\varphi = \operatorname{atan2}(-0{,}579,\; 0{,}241) \approx -67{,}4^\circ \approx -1{,}176\text{ rad}`} /></li>
+          <li><strong>Powrót do amplitudy szczytowej (mnożymy z powrotem przez √2):</strong> <KatexMath tex={String.raw`i_m(t) = 0{,}627\sqrt{2}\sin(10t - 67{,}4^\circ) \approx 0{,}887\sin(10t - 1{,}176)\text{ A}`} /></li>
+        </ul>
+      </div>
+    )}
+
+    {onOpenPreset && (
+      <div style={{ marginTop: 14 }}>
+        <button type="button" className="docs-demo-btn active" onClick={() => onOpenPreset('oczka-ac-superoczko', true)}>
+          <ExternalLink size={14} />
+          <span>Otwórz ten dokładny obwód w symulatorze</span>
+        </button>
+      </div>
+    )}
   </div>;
 }

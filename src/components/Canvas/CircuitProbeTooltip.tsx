@@ -333,17 +333,23 @@ export const CircuitProbeTooltip: React.FC<CircuitProbeTooltipProps> = ({
     theme,
   ]);
 
-  // Compute smart clamped screen coordinates
+  // Compute smart clamped screen coordinates inside the visible canvas pane
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-  const rightLimit = vw - (inspectorOpen ? 386 : 16);
-  const bottomLimit = vh - 58;
-  const topLimit = 58;
+  const paneRect =
+    typeof document !== 'undefined'
+      ? document.querySelector('.app-canvas-pane')?.getBoundingClientRect()
+      : null;
+  const leftLimit = paneRect ? Math.max(8, paneRect.left + 8) : 12;
+  const rightLimit = paneRect ? Math.min(vw - 8, paneRect.right - 8) : vw - (inspectorOpen ? 386 : 52);
+  const topLimit = paneRect ? Math.max(8, paneRect.top + 8) : 52;
+  const bottomLimit = paneRect ? Math.min(vh - 8, paneRect.bottom - 8) : vh - 44;
 
   let left = clientPos.x + 16;
   if (left + boxSize.w > rightLimit) {
-    left = Math.max(12, clientPos.x - boxSize.w - 14);
+    left = Math.max(leftLimit, clientPos.x - boxSize.w - 14);
   }
+  if (left < leftLimit) left = leftLimit;
   let top = clientPos.y - 14;
   if (top + boxSize.h > bottomLimit) {
     top = Math.max(topLimit, clientPos.y - boxSize.h - 10);

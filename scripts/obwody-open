@@ -1,0 +1,225 @@
+#!/usr/bin/env node
+import { readFileSync, existsSync, statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { extname, join, resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawn, spawnSync } from 'node:child_process';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+const ROOT = resolve(__dirname, '..');
+const DIST_DIR = join(ROOT, 'dist');
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.mp3': 'audio/mpeg',
+  '.webm': 'video/webm',
+};
+
+function encodeScriptForHash(source) {
+  const b64 = Buffer.from(source, 'utf8')
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+  return `v1:${b64}`;
+}
+
+function usage() {
+  process.stderr.write(`Usage:
+  obwody-open <file.obw | -> [options]
+
+Options:
+  --canvas        Open in canvas-only mode (code editor closed)
+  --remote        Open directly on https://obwody.pages.dev (no local server)
+  --url <base>    Open on a custom Obwody base URL (e.g. http://localhost:5173)
+  --port <port>   Preferred port for local static server (default: 4321)
+  --no-browser    Print the URL without launching a browser
+  --skip-verify   Skip CLI validation before opening
+  --serve-only    Internal mode: run static server for dist/
+`);
+}
+
+// Detached static server mode for dist/
+if (process.argv.includes('--serve-only')) {
+  const portIdx = process.argv.indexOf('--port');
+  const port = portIdx >= 0 ? Number(process.argv[portIdx + 1]) || 4321 : 4321;
+  const server = createServer((req, res) => {
+    const rawUrl = (req.url || '/').split('?')[0];
+    const rel = rawUrl === '/' ? 'index.html' : rawUrl.replace(/^\/+/, '');
+    const candidate = resolve(DIST_DIR, rel);
+    if (!candidate.startsWith(DIST_DIR)) {
+      res.writeHead(403);
+      res.end('Forbidden');
+      return;
+    }
+    const target = existsSync(candidate) && statSync(candidate).isFile()
+      ? candidate
+      : join(DIST_DIR, 'index.html');
+    try {
+      const body = readFileSync(target);
+      res.writeHead(200, {
+        'Content-Type': MIME[extname(target)] || 'application/octet-stream',
+        'X-Obwody-Server': '1',
+      });
+      res.end(body);
+    } catch {
+      res.writeHead(404);
+      res.end('Not found');
+    }
+  });
+  server.listen(port, '127.0.0.1');
+  // Auto-exit after 4 hours of idle life so orphan servers don't linger forever
+  setTimeout(() => process.exit(0), 4 * 60 * 60 * 1000).unref();
+} else {
+  await main();
+}
+
+async function isObwodyListening(baseUrl) {
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 600);
+    const res = await fetch(baseUrl, { signal: ctrl.signal });
+    clearTimeout(timer);
+    if (!res.ok) return false;
+    const html = await res.text();
+    return html.includes('obwody') || res.headers.get('x-obwody-server') === '1';
+  } catch {
+    return false;
+  }
+}
+
+async function ensureLocalServer(preferredPort) {
+  // Reuse running Vite dev server, Vite preview, or our own local server if present
+  const candidates = [
+    `http://127.0.0.1:${preferredPort}`,
+    'http://127.0.0.1:5173',
+    'http://127.0.0.1:4173',
+  ];
+  for (const url of candidates) {
+    if (await isObwodyListening(url)) return url;
+  }
+
+  // Ensure dist/index.html is built
+  if (!existsSync(join(DIST_DIR, 'index.html'))) {
+    process.stderr.write('obwody-open: building dist/ (first run)...\n');
+    const build = spawnSync('npm', ['run', 'build'], { cwd: ROOT, stdio: 'inherit' });
+    if (build.status !== 0) {
+      throw new Error('Failed to build dist/ with `npm run build`.');
+    }
+  }
+
+  for (let p = preferredPort; p < preferredPort + 20; p++) {
+    const baseUrl = `http://127.0.0.1:${p}`;
+    if (await isObwodyListening(baseUrl)) return baseUrl;
+    const child = spawn(process.execPath, [__filename, '--serve-only', '--port', String(p)], {
+      cwd: ROOT,
+      detached: true,
+      stdio: 'ignore',
+    });
+    child.unref();
+
+    for (let attempt = 0; attempt < 25; attempt++) {
+      await new Promise((r) => setTimeout(r, 80));
+      if (await isObwodyListening(baseUrl)) return baseUrl;
+    }
+  }
+  throw new Error('Could not start local static server for dist/.');
+}
+
+function openInBrowser(url) {
+  if (process.env.BROWSER) {
+    const child = spawn(process.env.BROWSER, [url], { detached: true, stdio: 'ignore' });
+    child.unref();
+    return true;
+  }
+  const cmds =
+    process.platform === 'darwin'
+      ? [['open', [url]]]
+      : process.platform === 'win32'
+        ? [['cmd', ['/c', 'start', '', url]]]
+        : [
+            ['xdg-open', [url]],
+            ['wslview', [url]],
+          ];
+  for (const [cmd, args] of cmds) {
+    const check = spawnSync('which', [cmd], { stdio: 'ignore' });
+    if (check.status === 0 || process.platform === 'win32') {
+      const child = spawn(cmd, args, { detached: true, stdio: 'ignore' });
+      child.unref();
+      return true;
+    }
+  }
+  return false;
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  if (args.length === 0 || args.includes('-h') || args.includes('--help')) {
+    usage();
+    process.exit(1);
+  }
+
+  let fileArg = null;
+  let split = true;
+  let remote = false;
+  let customUrl = null;
+  let preferredPort = 4321;
+  let noBrowser = false;
+  let skipVerify = false;
+
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '--canvas') split = false;
+    else if (a === '--remote') remote = true;
+    else if (a === '--no-browser') noBrowser = true;
+    else if (a === '--skip-verify') skipVerify = true;
+    else if (a === '--url' && args[i + 1]) customUrl = args[++i];
+    else if (a === '--port' && args[i + 1]) preferredPort = Number(args[++i]) || 4321;
+    else if (!a.startsWith('-') || a === '-') fileArg = a;
+  }
+
+  if (!fileArg) {
+    usage();
+    process.exit(1);
+  }
+
+  const source = fileArg === '-' ? readFileSync(0, 'utf8') : readFileSync(resolve(fileArg), 'utf8');
+
+  if (!skipVerify) {
+    const verify = spawnSync(join(ROOT, 'scripts', 'obwody-circuit'), ['script', '-'], {
+      input: source,
+      encoding: 'utf8',
+    });
+    if (verify.status !== 0) {
+      process.stderr.write('obwody-open: script verification failed:\n');
+      if (verify.stdout) process.stderr.write(verify.stdout);
+      if (verify.stderr) process.stderr.write(verify.stderr);
+      process.exit(verify.status || 1);
+    }
+  }
+
+  const baseUrl = (customUrl || (remote ? 'https://obwody.pages.dev' : await ensureLocalServer(preferredPort))).replace(
+    /\/+$/,
+    ''
+  );
+  const hash = `#/script=${encodeScriptForHash(source)}&split=${split ? '1' : '0'}`;
+  const fullUrl = `${baseUrl}/${hash}`;
+
+  process.stdout.write(`${fullUrl}\n`);
+  if (!noBrowser) {
+    const opened = openInBrowser(fullUrl);
+    if (!opened) {
+      process.stderr.write('obwody-open: could not detect a browser opener — open the URL above manually.\n');
+    }
+  }
+}

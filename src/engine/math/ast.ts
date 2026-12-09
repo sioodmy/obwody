@@ -8,10 +8,11 @@ export type AstNode =
   | { type: 'call'; name: string; args: AstNode[] }
   | { type: 'assign'; target: string; params?: string[]; value: AstNode }
   | { type: 'equation'; left: AstNode; right: AstNode }
-  | { type: 'list'; items: AstNode[] };
+  | { type: 'list'; items: AstNode[] }
+  | { type: 'index'; target: AstNode; indices: AstNode[] };
 
 interface Token {
-  kind: 'num' | 'ident' | 'op' | 'lparen' | 'rparen' | 'lbrack' | 'rbrack' | 'comma' | 'assign' | 'eq' | 'deg' | 'eof';
+  kind: 'num' | 'ident' | 'op' | 'lparen' | 'rparen' | 'lbrack' | 'rbrack' | 'comma' | 'semi' | 'assign' | 'eq' | 'deg' | 'eof';
   text: string;
   pos: number;
 }
@@ -144,6 +145,11 @@ export function tokenize(rawInput: string): Token[] {
       i++;
       continue;
     }
+    if (ch === ';') {
+      tokens.push({ kind: 'semi', text: ';', pos: i });
+      i++;
+      continue;
+    }
 
     // Number literal (with optional scientific notation like 1e-3 or 2.5E6)
     if (/[0-9]/.test(ch) || (ch === '.' && /[0-9]/.test(input[i + 1] ?? ''))) {
@@ -182,6 +188,8 @@ export function tokenize(rawInput: string): Token[] {
   tokens.push({ kind: 'eof', text: '', pos: input.length });
   return tokens;
 }
+
+const NON_FUNCTION_CONSTANTS = new Set(['j', 'pi']);
 
 class Parser {
   private tokens: Token[];
@@ -310,8 +318,9 @@ class Parser {
       return true;
     }
     if (nextTok.kind === 'lparen') {
-      // Avoid treating identifier call as implicit mul (calls are already parsed in parsePrimary)
-      return prevNode.type !== 'ident';
+      // Avoid treating identifier call as implicit mul (calls are already parsed in parsePrimary),
+      // except non-function constants like `j(...)` or `pi(...)`.
+      return prevNode.type !== 'ident' || NON_FUNCTION_CONSTANTS.has(prevNode.name);
     }
     return false;
   }
@@ -348,20 +357,41 @@ class Parser {
 
   private parsePostfix(): AstNode {
     let node = this.parsePrimary();
-    while (this.peek().kind === 'deg') {
-      this.next();
-      // Convert degrees to radians: node * (pi / 180)
-      node = {
-        type: 'binary',
-        op: '*',
-        left: node,
-        right: {
+    while (true) {
+      if (this.peek().kind === 'deg') {
+        this.next();
+        // Convert degrees to radians: node * (pi / 180)
+        node = {
           type: 'binary',
-          op: '/',
-          left: { type: 'ident', name: 'pi' },
-          right: { type: 'number', value: 180 },
-        },
-      };
+          op: '*',
+          left: node,
+          right: {
+            type: 'binary',
+            op: '/',
+            left: { type: 'ident', name: 'pi' },
+            right: { type: 'number', value: 180 },
+          },
+        };
+        continue;
+      }
+      if (this.peek().kind === 'lbrack') {
+        this.next(); // '['
+        const indices: AstNode[] = [];
+        if (this.peek().kind !== 'rbrack') {
+          while (true) {
+            indices.push(this.parseExpression());
+            if (this.peek().kind === 'comma') {
+              this.next();
+            } else {
+              break;
+            }
+          }
+        }
+        this.expect('rbrack', 'Brak zamykającego nawiasu "]" w indeksowaniu');
+        node = { type: 'index', target: node, indices };
+        continue;
+      }
+      break;
     }
     return node;
   }
@@ -386,8 +416,8 @@ class Parser {
         this.idx = saveIdx;
       }
 
-      // Check imaginary suffix: `2j` (adjacent or space-separated single 'j' NOT followed by '(')
-      if (this.peek().kind === 'ident' && this.peek().text === 'j' && this.peek(1).kind !== 'lparen') {
+      // Check imaginary suffix: `2j` (also works before `(` like `2j(3+4)`)
+      if (this.peek().kind === 'ident' && this.peek().text === 'j') {
         this.next();
         return { type: 'number', value: val, raw: t.text, imag: true };
       }
@@ -447,7 +477,7 @@ class Parser {
     // Identifier or function call
     if (t.kind === 'ident') {
       this.next();
-      if (this.peek().kind === 'lparen') {
+      if (this.peek().kind === 'lparen' && !NON_FUNCTION_CONSTANTS.has(t.text)) {
         this.next(); // '('
         const args: AstNode[] = [];
         if (this.peek().kind !== 'rparen') {
@@ -474,22 +504,40 @@ class Parser {
       return inner;
     }
 
-    // List or matrix literal: [a, b, c]
+    // List or matrix literal: [a, b, c], [[a, b], [c, d]], OR semicolon rows [a, b; c, d]
     if (t.kind === 'lbrack') {
       this.next();
-      const items: AstNode[] = [];
+      const rows: AstNode[][] = [];
+      let currentRow: AstNode[] = [];
+      let sawSemi = false;
+
       if (this.peek().kind !== 'rbrack') {
         while (true) {
-          items.push(this.parseEquationOrExpr());
+          currentRow.push(this.parseEquationOrExpr());
           if (this.peek().kind === 'comma') {
             this.next();
+            if (this.peek().kind === 'rbrack') break;
+          } else if (this.peek().kind === 'semi') {
+            sawSemi = true;
+            this.next();
+            rows.push(currentRow);
+            currentRow = [];
+            if (this.peek().kind === 'rbrack') break;
           } else {
             break;
           }
         }
       }
+      if (currentRow.length > 0) rows.push(currentRow);
       this.expect('rbrack', 'Brak zamykającego nawiasu "]"');
-      return { type: 'list', items };
+
+      if (sawSemi) {
+        return {
+          type: 'list',
+          items: rows.map((r) => ({ type: 'list', items: r })),
+        };
+      }
+      return { type: 'list', items: rows[0] ?? [] };
     }
 
     throw new Error(`Nieoczekiwany token "${t.text || 'koniec wyrażenia'}"`);
@@ -514,6 +562,8 @@ export function containsIdent(node: AstNode, name: string): boolean {
       return containsIdent(node.left, name) || containsIdent(node.right, name);
     case 'list':
       return node.items.some((a) => containsIdent(a, name));
+    case 'index':
+      return containsIdent(node.target, name) || node.indices.some((a) => containsIdent(a, name));
   }
 }
 
@@ -543,6 +593,10 @@ export function collectIdents(node: AstNode, out = new Set<string>()): Set<strin
       break;
     case 'list':
       for (const a of node.items) collectIdents(a, out);
+      break;
+    case 'index':
+      collectIdents(node.target, out);
+      for (const a of node.indices) collectIdents(a, out);
       break;
   }
   return out;
@@ -584,6 +638,12 @@ export function substituteIdent(node: AstNode, varName: string, replacement: Ast
       return {
         type: 'list',
         items: node.items.map((a) => substituteIdent(a, varName, replacement)),
+      };
+    case 'index':
+      return {
+        type: 'index',
+        target: substituteIdent(node.target, varName, replacement),
+        indices: node.indices.map((a) => substituteIdent(a, varName, replacement)),
       };
   }
 }

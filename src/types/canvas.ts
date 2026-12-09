@@ -23,7 +23,7 @@ export type ToolMode =
   | 'plot'
   | 'note';
 
-export type AnalysisTab = 'sim' | 'twoport' | 'methods' | 'laplace';
+export type AnalysisTab = 'solver' | 'sim' | 'twoport' | 'methods' | 'laplace';
 
 export interface MathBlock {
   id: string;
@@ -31,6 +31,8 @@ export interface MathBlock {
   y: number;
   /** Raw user expression, e.g. "R1 := 100 Ω", "ilaplace((2*s+3)/(s^2+s+2))" */
   expr: string;
+  /** Optional pinned text comment attached directly to this math block (supports inline $LaTeX$) */
+  comment?: string;
   /** Optional interactive slider bounds for numeric assignments */
   slider?: {
     enabled: boolean;

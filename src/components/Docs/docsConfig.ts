@@ -198,11 +198,11 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     group: 'Arkusz i narzędzia',
     title: 'Skróty, składnia i przykłady',
     description:
-      'Pełna tabela skrótów klawiszowych, spis wbudowanych funkcji arkusza oraz katalog wszystkich 14 gotowych zadań do otwarcia jednym kliknięciem.',
+      'Pełna tabela skrótów klawiszowych, spis wbudowanych funkcji arkusza oraz katalog wszystkich 15 gotowych zadań do otwarcia jednym kliknięciem.',
     toc: [
       { id: 'skroty-klawiszowe', label: 'Skróty klawiszowe' },
       { id: 'spis-funkcji', label: 'Spis funkcji i operatorów' },
-      { id: 'katalog-przykladow', label: 'Katalog gotowych zadań (14)' },
+      { id: 'katalog-przykladow', label: 'Katalog gotowych zadań (15)' },
     ],
   },
 ];
@@ -349,7 +349,7 @@ export const DOCS_SEARCH_ITEMS: DocsSearchItem[] = [
     pageId: 'sciaga',
     title: 'Skróty, składnia i przykłady',
     category: 'Strona',
-    snippet: 'Wszystkie skróty klawiszowe, funkcje arkusza oraz 14 gotowych zadań.',
+    snippet: 'Wszystkie skróty klawiszowe, funkcje arkusza oraz 15 gotowych zadań.',
     keywords: 'skroty klawisze sciaga przyklady zadania presety',
   },
   // Specific topics & functions

@@ -33,6 +33,33 @@ Zbudowany katalog `dist/` jest w 100% statyczny (`base: './'`), gotowy do darmow
 - **GitHub Pages**: w repozytorium znajduje się gotowy workflow `.github/workflows/deploy.yml` (Settings → Pages → Source: GitHub Actions).
 - **Cloudflare Pages**: podłącz repozytorium, komenda budowania `npm run build`, katalog wyjściowy `dist`.
 
+## ObwodyScript (`.obw`) i tryb side-by-side (jak Overleaf)
+
+Aplikacja posiada wbudowany język skryptowy **ObwodyScript (`.obw`)** oraz panel **Kod** (`Ctrl+E`), działający w układzie side-by-side z podglądem na żywo:
+- `circuit { ... }` — opis schematu na nazwanych węzłach (`R`, `L`, `C`, `V`, `I`, źródła sterowane, klucze `SW`/`SW3`, mierniki, zaciski `terminal A/B`, sprzężenia `M`), automatycznie układany w czysty schemat na siatce z przewodami i masą.
+- `math { ... }` — każda linia tworzy osobny, reaktywny blok symboliczny (suwaki `@slider(a..b, step)`, jednostki, liczby zespolone, **macierze liczbowe, zespolone i symboliczne**, `det`, `inv`, `adj`, `A^T`, `A^H`, `A^(-1)`, `tr`, `rank`, `rref`, `cramer(A, b)`, `sym(...)`, `simplify(...)`, `solve`, `linsolve`, `laplace`, `ilaplace`, sondy `U()`, `I()`, `V()`, `Z()`, `P()`).
+- `note "..." { ... }`, `section "..."` i `plot "..." { ... }` — treść zadania, wyjaśnienia oraz interaktywne wykresy.
+
+## Skill dla agentów AI (Antigravity, Claude Code, OpenCode, Codex)
+
+W repozytorium znajduje się uniwersalny skill [`skills/obwody/SKILL.md`](skills/obwody/SKILL.md) (dostępny też pod przyciskiem **„Połącz z AI”** w aplikacji):
+
+```bash
+# 1. Agent Skills CLI:
+npx skills add sioodmy/obwody
+
+# 2. Lub lokalne klonowanie + instalacja skilla dla wszystkich agentów:
+git clone https://github.com/sioodmy/obwody.git ~/.local/share/obwody
+~/.local/share/obwody/scripts/install-skill.sh
+```
+
+Agent weryfikuje wygenerowany arkusz tym samym silnikiem i otwiera go w przeglądarce:
+
+```bash
+./scripts/obwody-circuit script zadanie.obw   # kompilacja + symulacja + ocena wszystkich bloków math
+./scripts/obwody-open zadanie.obw             # otwiera arkusz w przeglądarce (lokalny serwer lub --remote)
+```
+
 ## MCP: silnik obwodów dla agentów AI
 
 W repozytorium jest samodzielny serwer **MCP (stdio)** oraz CLI. Oba korzystają z tego samego silnika co aplikacja (bez DOM), więc agent opisuje obwód logicznie — nazwane węzły i elementy — bez rysowania schematu na canvasie.

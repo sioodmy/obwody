@@ -181,7 +181,7 @@ export const DocsLayout: React.FC<DocsLayoutProps> = ({
 
   const renderPageContent = () => {
     const chapter = chapters.find(c => c.id === currentPage.id);
-    if (chapter) return <CoursePage key={chapter.id} chapter={chapter} onSelectSection={handleSelectSection} />;
+    if (chapter) return <CoursePage key={chapter.id} chapter={chapter} onSelectSection={handleSelectSection} onOpenPreset={onOpenPreset} />;
     switch (currentPage.id) {
       case 'mapa-pojec':
         return <ConceptMap onSelectSection={handleSelectSection} />;

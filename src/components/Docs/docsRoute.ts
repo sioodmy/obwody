@@ -30,7 +30,7 @@ export const VALID_DOCS_PAGES: ReadonlySet<DocsPageId> = new Set<DocsPageId>([
 ]);
 
 export type AppRoute =
-  | { view: 'app' }
+  | { view: 'app'; scriptPayload?: string; openSplit?: boolean }
   | { view: 'docs'; pageId: DocsPageId; sectionId: string | null };
 
 export function parseAppHash(hash: string): AppRoute {
@@ -40,6 +40,17 @@ export function parseAppHash(hash: string): AppRoute {
   }
 
   const normalized = cleaned.startsWith('/') ? cleaned : `/${cleaned}`;
+
+  // Direct ObwodyScript share/CLI route: #/script=<encoded>[&split=1]
+  if (normalized.startsWith('/script=')) {
+    const rest = normalized.slice('/script='.length);
+    const ampIdx = rest.indexOf('&');
+    const payload = ampIdx >= 0 ? rest.slice(0, ampIdx) : rest;
+    const params = ampIdx >= 0 ? new URLSearchParams(rest.slice(ampIdx + 1)) : null;
+    const openSplit = params ? params.get('split') !== '0' : true;
+    return { view: 'app', scriptPayload: payload, openSplit };
+  }
+
   if (normalized === '/docs' || normalized === '/docs/') {
     return { view: 'docs', pageId: DEFAULT_DOCS_PAGE, sectionId: null };
   }

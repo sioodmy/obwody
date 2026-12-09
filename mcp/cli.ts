@@ -18,6 +18,7 @@ Commands:
   methods                nodal, mesh, and superposition steps
   twoport | thevenin     Thevenin/Norton equivalent
   check | validate       validate topology
+  script | obw           compile, simulate & verify an ObwodyScript (.obw) file
   guide                  print the netlist guide
   tools                  list MCP tool names
 
@@ -49,6 +50,9 @@ const ALIASES: Record<string, string> = {
   norton: 'analyze_two_port',
   check: 'check_circuit',
   validate: 'check_circuit',
+  script: 'evaluate_script',
+  obw: 'evaluate_script',
+  eval: 'evaluate_script',
   guide: 'circuit_guide',
   help: 'circuit_guide',
 };
@@ -75,7 +79,20 @@ async function main(): Promise<void> {
   }
 
   let args: unknown = {};
-  if (command !== 'circuit_guide') {
+  if (command === 'evaluate_script') {
+    const source = !file || file === '-' ? readStdin() : readFileSync(file, 'utf8');
+    // Accept either raw .obw text OR a JSON object { "script": "..." }
+    if (source.trimStart().startsWith('{')) {
+      try {
+        const parsed = JSON.parse(source);
+        args = typeof parsed?.script === 'string' ? parsed : { script: source };
+      } catch {
+        args = { script: source };
+      }
+    } else {
+      args = { script: source };
+    }
+  } else if (command !== 'circuit_guide') {
     const source = !file || file === '-' ? readStdin() : readFileSync(file, 'utf8');
     try {
       args = JSON.parse(source);

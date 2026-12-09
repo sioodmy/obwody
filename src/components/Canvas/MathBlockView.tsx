@@ -1,9 +1,20 @@
-import React, { useRef, useEffect } from 'react';
-import { SlidersHorizontal, Trash2, Pencil } from 'lucide-react';
+import React, { useRef, useEffect, useState } from 'react';
+import { SlidersHorizontal, Trash2, Pencil, MessageSquarePlus, MessageSquareText, X } from 'lucide-react';
 import type { MathBlock } from '../../types/canvas';
 import type { MathBlockResult } from '../../engine/math/evaluator';
 import { KatexMath } from '../common/KatexMath';
 import { fmtNumPlain } from '../../engine/complex';
+
+/** Render plain text with optional inline `$...$` KaTeX math segments */
+function renderInlineComment(text: string): React.ReactNode {
+  const parts = text.split(/(\$(?:[^$\\]|\\.)+\$)/g);
+  return parts.map((part, idx) => {
+    if (part.length >= 2 && part.startsWith('$') && part.endsWith('$')) {
+      return <KatexMath key={idx} tex={part.slice(1, -1)} />;
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
 
 interface MathBlockViewProps {
   block: MathBlock;
@@ -49,6 +60,8 @@ export const MathBlockView: React.FC<MathBlockViewProps> = React.memo(
     onDragStart,
   }) => {
     const inputRef = useRef<HTMLInputElement>(null);
+    const commentInputRef = useRef<HTMLInputElement>(null);
+    const [editingComment, setEditingComment] = useState(false);
 
     const QUICK_SNIPPETS: Array<{ label: string; insert: string; title: string }> = [
       { label: '//', insert: ' // ', title: 'Połączenie równoległe rezystancji / impedancji (R1 // R2)' },
@@ -58,7 +71,18 @@ export const MathBlockView: React.FC<MathBlockViewProps> = React.memo(
       { label: 'Ω', insert: ' Ω', title: 'Jednostka: omy' },
       { label: 'µ', insert: 'u', title: 'Przedrostek mikro (10^-6, np. 10 uF)' },
       { label: 'solve', insert: 'solve(x + 2 = 10, x)', title: 'Rozwiąż równanie z jedną niewiadomą' },
-      { label: 'linsolve', insert: 'linsolve([2*I1 + I2 = 10, I1 - I2 = 2], [I1, I2])', title: 'Rozwiąż układ równań liniowych' },
+      { label: 'linsolve', insert: 'linsolve([2*I1 + I2 = 10, I1 - I2 = 2], [I1, I2])', title: 'Rozwiąż układ równań liniowych (liczbowy lub symboliczny)' },
+      { label: 'macierz', insert: 'A := [2, -1; -1, 3]', title: 'Zdefiniuj macierz (średnik rozdziela wiersze)' },
+      { label: 'det', insert: 'det(A)', title: 'Wyznacznik macierzy (liczbowy lub symboliczny)' },
+      { label: 'inv', insert: 'inv(A)', title: 'Macierz odwrotna A⁻¹' },
+      { label: 'cramer', insert: 'cramer(A, [5; 0])', title: 'Rozwiąż A·x = b metodą wyznaczników Cramera' },
+      { label: 'sym', insert: 'sym(s, R, L)', title: 'Zadeklaruj zmienne symboliczne' },
+      { label: 'formula', insert: 'formula(R1 + s*L)', title: 'Wyprowadź ogólny wzór symboliczny (bez podstawiania liczb)' },
+      { label: 'subs', insert: 'subs(H_sym)', title: 'Podstaw wartości z arkusza lub subs(H, s = j*w)' },
+      { label: 'diff', insert: 'diff(h, t)', title: 'Pochodna symboliczna względem zmiennej' },
+      { label: 'ivt', insert: 'ivt(U_s)', title: 'Twierdzenie o wartości początkowej lim_{s→∞} s·F(s)' },
+      { label: 'fvt', insert: 'fvt(U_s)', title: 'Twierdzenie o wartości końcowej lim_{s→0} s·F(s)' },
+      { label: 'poles', insert: 'poles(H_s)', title: 'Bieguny funkcji operatorowej F(s)' },
       { label: 'rms_sin', insert: 'rms_sin(10*sqrt(2), 30°)', title: 'Zamień amplitudę sinusa na wskaz skuteczny RMS' },
       { label: 'toTime', insert: 'toTime(U, 2)', title: 'Zamień wskaz zespolony z powrotem na przebieg czasowy u(t)' },
       { label: 'laplace', insert: 'laplace(exp(-2*t)*1(t))', title: 'Transformata Laplace’a z funkcji czasu' },
@@ -89,6 +113,26 @@ export const MathBlockView: React.FC<MathBlockViewProps> = React.memo(
         inputRef.current.setSelectionRange(len, len);
       }
     }, [editing]);
+
+    useEffect(() => {
+      if (editingComment && commentInputRef.current) {
+        commentInputRef.current.focus();
+        const len = commentInputRef.current.value.length;
+        commentInputRef.current.setSelectionRange(len, len);
+      }
+    }, [editingComment]);
+
+    useEffect(() => {
+      if (!selected && editingComment) {
+        setEditingComment(false);
+      }
+    }, [selected, editingComment]);
+
+    const commitComment = (raw: string) => {
+      const cleaned = raw.trim();
+      onUpdateBlock({ comment: cleaned || undefined });
+      setEditingComment(false);
+    };
 
     const canHaveSlider = result?.assignedName !== undefined && result.assignedNumeric !== undefined;
 
@@ -121,21 +165,28 @@ export const MathBlockView: React.FC<MathBlockViewProps> = React.memo(
       onUpdateBlock({ expr: `${result.assignedName} ${op} ${fmtNumPlain(val, 4)}${unitSuffix}` }, true);
     };
 
+    const rhsRaw = block.expr.split(/:?=/).slice(1).join('=').trim();
+    const isAssignExpr = block.expr.includes(':=') || /^[A-Za-z_][A-Za-z0-9_]*\s*=/.test(block.expr.trim());
+    const rhsIsLiteralMatrix =
+      (result?.value?.kind === 'matrix' || result?.value?.kind === 'sym_matrix') &&
+      result.inputLatex.endsWith(`:= ${result.resultLatex}`);
     const showEquals =
       result &&
       !result.error &&
       result.resultLatex &&
       result.resultLatex !== result.inputLatex &&
+      !rhsIsLiteralMatrix &&
       // Hide redundant `= 10` for trivial literal assignment `E := 10`
       !(
-        (block.expr.includes(':=') || /^[A-Za-z_][A-Za-z0-9_]*\s*=/.test(block.expr.trim())) &&
-        !/[+\-*/^()∠]/.test(block.expr.split(/:?=/)[1] ?? '') &&
+        isAssignExpr &&
+        !/[+\-*/^()∠[\]]/.test(rhsRaw) &&
+        !/^[A-Za-z_]/.test(rhsRaw) &&
         !result.secondaryLatex
       );
 
     return (
       <div
-        className={`math-block ${selected ? 'selected' : ''} ${editing ? 'editing' : ''}`}
+        className={`math-block ${selected ? 'selected' : ''} ${editing || editingComment ? 'editing' : ''} ${block.comment ? 'has-comment' : ''}`}
         style={{
           left: block.x,
           top: block.y,
@@ -143,17 +194,17 @@ export const MathBlockView: React.FC<MathBlockViewProps> = React.memo(
         onPointerDown={(e) => {
           e.stopPropagation();
           onSelect(e);
-          if (!editing) {
+          if (!editing && !editingComment) {
             onDragStart(e);
           }
         }}
         onDoubleClick={(e) => {
           e.stopPropagation();
-          onStartEdit();
+          if (!editingComment) onStartEdit();
         }}
       >
         {/* Floating micro-actions when selected and not editing */}
-        {selected && !editing && (
+        {selected && !editing && !editingComment && (
           <div
             style={{
               position: 'absolute',
@@ -186,6 +237,24 @@ export const MathBlockView: React.FC<MathBlockViewProps> = React.memo(
               }}
             >
               <Pencil size={11.5} />
+            </button>
+            <button
+              type="button"
+              title={block.comment ? 'Edytuj przypięty komentarz' : 'Przypnij komentarz tekstowy do wzoru'}
+              onClick={(e) => {
+                e.stopPropagation();
+                setEditingComment(true);
+              }}
+              style={{
+                width: 22,
+                height: 20,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: block.comment ? 'var(--accent)' : 'var(--ink-muted)',
+              }}
+            >
+              {block.comment ? <MessageSquareText size={12} /> : <MessageSquarePlus size={12} />}
             </button>
             {canHaveSlider && (
               <button
@@ -225,8 +294,107 @@ export const MathBlockView: React.FC<MathBlockViewProps> = React.memo(
           </div>
         )}
 
+        {/* Pinned Comment (view or inline quick-edit when not editing formula) */}
+        {!editing && editingComment && (
+          <div
+            className="math-comment-editor-row"
+            onPointerDown={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+          >
+            <MessageSquareText size={11.5} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+            <input
+              ref={commentInputRef}
+              className="math-comment-input"
+              defaultValue={block.comment ?? ''}
+              placeholder="Przypięty komentarz (obsługuje $LaTeX$, np. $Z_C = 1/(j\omega C)$)…"
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  commitComment(e.currentTarget.value);
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setEditingComment(false);
+                }
+              }}
+              onBlur={(e) => commitComment(e.currentTarget.value)}
+            />
+            {block.comment && (
+              <button
+                type="button"
+                title="Usuń komentarz"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  onUpdateBlock({ comment: undefined });
+                  setEditingComment(false);
+                }}
+                style={{ color: 'var(--ink-faint)', display: 'inline-flex', padding: 2 }}
+              >
+                <X size={11} />
+              </button>
+            )}
+          </div>
+        )}
+
+        {!editing && !editingComment && block.comment && (
+          <div
+            className="math-pinned-comment"
+            title="Dwuklik aby edytować przypięty komentarz"
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              setEditingComment(true);
+            }}
+          >
+            {renderInlineComment(block.comment)}
+          </div>
+        )}
+
         {editing ? (
-          <div style={{ minWidth: 290, maxWidth: 480 }} onPointerDown={(e) => e.stopPropagation()}>
+          <div
+            style={{ minWidth: 310, maxWidth: 500 }}
+            onPointerDown={(e) => e.stopPropagation()}
+            onBlur={(e) => {
+              if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+              if (!block.expr.trim()) {
+                onDelete();
+              } else {
+                onStopEdit();
+              }
+            }}
+          >
+            {block.comment && (
+              <div className="math-comment-editor-row" style={{ marginBottom: 4 }}>
+                <MessageSquareText
+                  size={11}
+                  style={{ color: 'var(--accent)', flexShrink: 0 }}
+                />
+                <input
+                  className="math-comment-input"
+                  value={block.comment}
+                  placeholder="Przypięty komentarz…"
+                  onChange={(e) => onUpdateBlock({ comment: e.target.value || undefined }, true)}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === 'Enter' || e.key === 'Escape') {
+                      e.preventDefault();
+                      inputRef.current?.focus();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  title="Usuń komentarz"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    onUpdateBlock({ comment: undefined });
+                  }}
+                  style={{ color: 'var(--ink-faint)', display: 'inline-flex', padding: 2 }}
+                >
+                  <X size={11} />
+                </button>
+              </div>
+            )}
+
             <input
               ref={inputRef}
               className="math-editor-input"
@@ -241,13 +409,6 @@ export const MathBlockView: React.FC<MathBlockViewProps> = React.memo(
                   e.preventDefault();
                   onStopEdit();
                   if (block.expr.trim()) onEnterNextLine();
-                }
-              }}
-              onBlur={() => {
-                if (!block.expr.trim()) {
-                  onDelete();
-                } else {
-                  onStopEdit();
                 }
               }}
             />

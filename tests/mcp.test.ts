@@ -30,6 +30,7 @@ describe('MCP circuit tools', () => {
       'analyze_two_port',
       'check_circuit',
       'circuit_guide',
+      'evaluate_script',
     ]);
     for (const tool of TOOLS) {
       expect(tool.description.length).toBeGreaterThan(20);

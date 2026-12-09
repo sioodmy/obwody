@@ -31,7 +31,7 @@ const UI_ZONES: UiZone[] = [
     title: '1. Pasek pliku, przykładów i motywu',
     summary: 'Dostęp do bazy gotowych zadań, dokumentacji, operacji na plikach oraz motywu jasnego/ciemnego.',
     details: [
-      'Przykłady: 14 rozwiązanych zadań z teorii obwodów + ściąga ze składni.',
+      'Przykłady: 15 rozwiązanych zadań z teorii obwodów + ściąga ze składni.',
       'Dokumentacja: otwiera niniejszy przewodnik (także w nowej karcie przez środkowy przycisk).',
       'Plik: Pusty arkusz, Zapisz JSON, Wczytaj JSON oraz Eksport schematu SVG.',
     ],

@@ -97,6 +97,21 @@ Mnożymy pierwsze równanie przez dwa i dodajemy do drugiego. Wyrazy z prawym pr
 =I_{R_2}=I_a-I_b=(7-2)\,\mathrm A=5\,\mathrm A
 Węzeł nad R₂ ma 5 V. Z lewej wpływa (19 − 5)/2 = 7 A, z prawej strony odpływa (5 − 3)/1 = 2 A. Pozostałe 5 A płynie w dół przez R₂.`,
   },
+  'oczka-ac-superoczko': {
+    title: 'MPO w AC: 4 oczka, cewka, kondensator i superoczko',
+    question: 'Oblicz prąd iₘ(t) płynący w dół przez cewkę L metodą prądów oczkowych (ω = 10 rad/s).',
+    working: String.raw`Zamieniamy sygnały na wskazy skuteczne RMS (dzielimy amplitudę przez √2) i elementy reaktywne na impedancje dla ω = 10 rad/s.
+=E=1\,\mathrm V,\quad I_1=j3\,\mathrm A,\quad I_2=4\,\mathrm A,\quad Z_L=j6\,\Omega,\quad Z_C=-j0{,}5\,\Omega
+Przyjmujemy wszystkie cztery prądy oczkowe zgodnie z ruchem zegara. Źródło i₁ na prawej krawędzi od razu narzuca I₂ oczkowe, a wewnętrzne źródło i₂ między oczkami III i IV wymusza różnicę I₃ − I₄ = I₂.
+=I_{II}=-I_1=-j3\,\mathrm A,\qquad I_{III}=I_{IV}+4
+Zapisujemy KVL dla oczka I oraz dla superoczka III+IV (omijając gałąź ze źródłem i₂):
+=(2+j6)I_I-j6\,I_{II}-2\,I_{III}=1\quad\Rightarrow\quad (2+j6)I_I-2\,I_{IV}=27
+=(I_{IV}+4)+2(I_{IV}+4-I_I)+(I_{IV}+j3)-j0{,}5\,I_{IV}=0\quad\Rightarrow\quad -2\,I_I+(4-j0{,}5)I_{IV}=-12-j3
+Po podstawieniu I₄ z drugiego równania i pomnożeniu przez (4 − j0,5) dostajemy (7 + j23)I₁ = 84 − j19,5:
+=I_I=\frac{(84-j19{,}5)(7-j23)}{7^2+23^2}\approx(0{,}241-j3{,}579)\,\mathrm A
+=I_m=I_I-I_{II}\approx(0{,}241-j0{,}579)\,\mathrm A\approx0{,}627\angle-67{,}4^\circ\,\mathrm A
+=i_m(t)\approx0{,}627\sqrt2\sin(10t-67{,}4^\circ)\,\mathrm A\approx0{,}887\sin(10t-1{,}176)\,\mathrm A`,
+  },
   'wezly-ac': {
     title: 'Napięcie węzłowe w sieci z cewką i kondensatorem',
     question: 'Wyznacz metodą napięć węzłowych (MNW) napięcie na R₂. Oba źródła pracują w fazie przy pulsacji 1 rad/s.',

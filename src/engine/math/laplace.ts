@@ -23,6 +23,10 @@ export interface RealEnv {
   [name: string]: number;
 }
 
+export interface RationalSEnv {
+  [name: string]: { num: FloatPoly; den: FloatPoly };
+}
+
 /* ============================================================================
  * 1. Algebraic Rational-in-s + Delay Engine (for ilaplace & combining terms)
  * ========================================================================== */
@@ -146,7 +150,12 @@ function drPow(a: DelayRatTerm[], exp: number): DelayRatTerm[] {
   return res;
 }
 
-function astToDelayedRat(node: AstNode, sVar: string, env: RealEnv): DelayRatTerm[] {
+function astToDelayedRat(
+  node: AstNode,
+  sVar: string,
+  env: RealEnv,
+  ratEnv: RationalSEnv = {}
+): DelayRatTerm[] {
   switch (node.type) {
     case 'number': {
       const v = node.value * (node.unit?.scale ?? 1);
@@ -156,6 +165,10 @@ function astToDelayedRat(node: AstNode, sVar: string, env: RealEnv): DelayRatTer
       if (node.name === sVar) return [{ delay: 0, num: [0, 1], den: [1] }];
       if (node.name === 'pi') return [{ delay: 0, num: [Math.PI], den: [1] }];
       if (node.name === 'e') return [{ delay: 0, num: [Math.E], den: [1] }];
+      if (node.name in ratEnv) {
+        const r = ratEnv[node.name];
+        return fpTrim(r.num).length === 0 ? [] : [{ delay: 0, num: r.num, den: r.den }];
+      }
       if (node.name in env && Number.isFinite(env[node.name])) {
         const v = env[node.name];
         return v === 0 ? [] : [{ delay: 0, num: [v], den: [1] }];
@@ -163,27 +176,27 @@ function astToDelayedRat(node: AstNode, sVar: string, env: RealEnv): DelayRatTer
       throw new Error(`Nieznana zmienna "${node.name}" w wyrażeniu zmiennej s`);
     }
     case 'unary': {
-      const inner = astToDelayedRat(node.arg, sVar, env);
+      const inner = astToDelayedRat(node.arg, sVar, env, ratEnv);
       return node.op === '-' ? drNeg(inner) : inner;
     }
     case 'binary': {
-      if (node.op === '+') return drAdd(astToDelayedRat(node.left, sVar, env), astToDelayedRat(node.right, sVar, env));
-      if (node.op === '-') return drAdd(astToDelayedRat(node.left, sVar, env), drNeg(astToDelayedRat(node.right, sVar, env)));
-      if (node.op === '*') return drMul(astToDelayedRat(node.left, sVar, env), astToDelayedRat(node.right, sVar, env));
-      if (node.op === '/') return drDiv(astToDelayedRat(node.left, sVar, env), astToDelayedRat(node.right, sVar, env));
+      if (node.op === '+') return drAdd(astToDelayedRat(node.left, sVar, env, ratEnv), astToDelayedRat(node.right, sVar, env, ratEnv));
+      if (node.op === '-') return drAdd(astToDelayedRat(node.left, sVar, env, ratEnv), drNeg(astToDelayedRat(node.right, sVar, env, ratEnv)));
+      if (node.op === '*') return drMul(astToDelayedRat(node.left, sVar, env, ratEnv), astToDelayedRat(node.right, sVar, env, ratEnv));
+      if (node.op === '/') return drDiv(astToDelayedRat(node.left, sVar, env, ratEnv), astToDelayedRat(node.right, sVar, env, ratEnv));
       if (node.op === '//') {
-        const l = astToDelayedRat(node.left, sVar, env);
-        const r = astToDelayedRat(node.right, sVar, env);
+        const l = astToDelayedRat(node.left, sVar, env, ratEnv);
+        const r = astToDelayedRat(node.right, sVar, env, ratEnv);
         return drDiv(drMul(l, r), drAdd(l, r));
       }
       if (node.op === '^') {
         // Check e^(a*s + b)
         if (node.left.type === 'ident' && node.left.name === 'e') {
-          return expArgToDelayedRat(node.right, sVar, env);
+          return expArgToDelayedRat(node.right, sVar, env, ratEnv);
         }
         const expVal = evalRealConst(node.right, env);
         if (expVal !== null && Number.isInteger(expVal)) {
-          return drPow(astToDelayedRat(node.left, sVar, env), expVal);
+          return drPow(astToDelayedRat(node.left, sVar, env, ratEnv), expVal);
         }
         throw new Error('Nieobsługiwany wykładnik w wyrażeniu operatorowym F(s)');
       }
@@ -192,7 +205,7 @@ function astToDelayedRat(node: AstNode, sVar: string, env: RealEnv): DelayRatTer
     case 'call': {
       const fn = node.name.toLowerCase();
       if (fn === 'exp' && node.args.length === 1) {
-        return expArgToDelayedRat(node.args[0], sVar, env);
+        return expArgToDelayedRat(node.args[0], sVar, env, ratEnv);
       }
       const cVal = evalRealConst(node, env);
       if (cVal !== null) {
@@ -205,8 +218,8 @@ function astToDelayedRat(node: AstNode, sVar: string, env: RealEnv): DelayRatTer
   }
 }
 
-function expArgToDelayedRat(arg: AstNode, sVar: string, env: RealEnv): DelayRatTerm[] {
-  const dr = astToDelayedRat(arg, sVar, env);
+function expArgToDelayedRat(arg: AstNode, sVar: string, env: RealEnv, ratEnv: RationalSEnv = {}): DelayRatTerm[] {
+  const dr = astToDelayedRat(arg, sVar, env, ratEnv);
   if (dr.length === 0) return [{ delay: 0, num: [1], den: [1] }];
   if (dr.length !== 1 || dr[0].delay !== 0 || fpDeg(dr[0].den) > 0 || fpDeg(dr[0].num) > 1) {
     throw new Error('Wykładnik e^{...} w F(s) musi być liniowy w s (np. e^{-2s})');
@@ -269,8 +282,13 @@ export function evalRealConst(node: AstNode, env: RealEnv): number | null {
 /**
  * Compute Inverse Laplace Transform of an AST in s (e.g. from ilaplace(...))
  */
-export function computeInverseLaplace(ast: AstNode, sVar = 's', env: RealEnv = {}): InverseLaplaceResult {
-  const drTerms = astToDelayedRat(ast, sVar, env);
+export function computeInverseLaplace(
+  ast: AstNode,
+  sVar = 's',
+  env: RealEnv = {},
+  ratEnv: RationalSEnv = {}
+): InverseLaplaceResult {
+  const drTerms = astToDelayedRat(ast, sVar, env, ratEnv);
   const terms: DelayedRationalTerm[] = drTerms.map((t) => {
     const red = reduceFloatRat(t.num, t.den);
     return {
@@ -282,6 +300,26 @@ export function computeInverseLaplace(ast: AstNode, sVar = 's', env: RealEnv = {
     };
   });
   return invertLaplaceSum(terms);
+}
+
+/**
+ * Invert a pre-computed rational function N(s)/D(s) directly (e.g. from symbolic expression evaluation).
+ */
+export function computeInverseLaplaceRational(
+  num: FloatPoly,
+  den: FloatPoly,
+  delay = 0
+): InverseLaplaceResult {
+  const red = reduceFloatRat(num, den);
+  return invertLaplaceSum([
+    {
+      delay,
+      num: red.num,
+      den: red.den,
+      exactNum: red.exactNum,
+      exactDen: red.exactDen,
+    },
+  ]);
 }
 
 /* ============================================================================

@@ -3,9 +3,16 @@ import { useWorkspaceStore } from './store/useWorkspaceStore';
 import { InfiniteCanvas } from './components/Canvas/InfiniteCanvas';
 import { TopBar } from './components/TopBar';
 import { BottomBar } from './components/BottomBar';
+import { ComponentPalette } from './components/ComponentPalette';
 import { InspectorDrawer } from './components/Inspector/InspectorDrawer';
 import { PresetsModal } from './components/Inspector/PresetsModal';
 import { QuickHelpModal } from './components/Inspector/QuickHelpModal';
+import { ConnectAiModal } from './components/Inspector/ConnectAiModal';
+import { ProblemGeneratorModal } from './components/Solver/ProblemGeneratorModal';
+import type { GeneratedProblem } from './engine/solver/problemGenerator';
+import { inferDefaultTarget } from './engine/solver/stepSolver';
+import type { SolverMethod, SolverTarget } from './engine/solver/types';
+import { CodeSplitPane } from './components/ScriptEditor/CodeSplitPane';
 import { DocsLayout } from './components/Docs/DocsLayout';
 import {
   buildDocsHash,
@@ -15,7 +22,13 @@ import {
   type DocsPageId,
 } from './components/Docs/docsRoute';
 import { openExample, PRESETS } from './data/presets';
-import type { ToolMode } from './types/canvas';
+import {
+  compileObwodyScript,
+  decodeScriptFromHash,
+  documentToObwodyScript,
+  SCRIPT_TEMPLATES,
+} from './engine/script/compiler';
+import type { AnalysisTab, ToolMode, WorkspaceDocument } from './types/canvas';
 
 const SHORTCUT_MAP: Record<string, ToolMode> = {
   v: 'select',
@@ -38,8 +51,35 @@ export const App: React.FC = () => {
   const store = useWorkspaceStore();
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [presetsOpen, setPresetsOpen] = useState(false);
+  const [generatorOpen, setGeneratorOpen] = useState(false);
+  const [solverExpanded, setSolverExpanded] = useState(true);
+  const [solverTarget, setSolverTarget] = useState<SolverTarget>(() => inferDefaultTarget(store.doc.circuit));
+  const [solverMethod, setSolverMethod] = useState<SolverMethod>('auto');
+  const [pickingTarget, setPickingTarget] = useState(false);
+  const [solverQuickEditId, setSolverQuickEditId] = useState<string | null>(null);
+  const [activeGeneratedProblem, setActiveGeneratedProblem] = useState<GeneratedProblem | null>(null);
+  const [trainingHidden, setTrainingHidden] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [connectAiOpen, setConnectAiOpen] = useState(false);
+  const [paletteCollapsed, setPaletteCollapsed] = useState<boolean>(() => {
+    try {
+      const saved = typeof window !== 'undefined' ? localStorage.getItem('obwody_palette_collapsed_v1') : null;
+      if (saved === '1') return true;
+      if (saved === '0') return false;
+      return typeof window !== 'undefined' ? window.innerWidth < 1060 : false;
+    } catch {
+      return false;
+    }
+  });
+  const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
+  const [codeOpen, setCodeOpen] = useState(false);
+  const [codeWidth, setCodeWidth] = useState(() =>
+    typeof window !== 'undefined' ? Math.max(360, Math.min(540, Math.round(window.innerWidth * 0.4))) : 460
+  );
+  const [codeText, setCodeText] = useState<string>(() => SCRIPT_TEMPLATES[0].code);
   const [route, setRoute] = useState<AppRoute>(() => readCurrentRoute());
+  const lastLoadedPayloadRef = useRef<string | null>(null);
+  const pendingFitRef = useRef(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -47,6 +87,89 @@ export const App: React.FC = () => {
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
+
+  // Load #/script=<encoded> URLs automatically (from share links or ./scripts/obwody-open)
+  useEffect(() => {
+    if (route.view !== 'app' || !route.scriptPayload) return;
+    if (lastLoadedPayloadRef.current === route.scriptPayload) return;
+    lastLoadedPayloadRef.current = route.scriptPayload;
+
+    const decoded = decodeScriptFromHash(route.scriptPayload);
+    if (!decoded) return;
+
+    setCodeText(decoded);
+    setCodeOpen(route.openSplit ?? true);
+    const compiled = compileObwodyScript(decoded);
+    if (compiled.ok && compiled.doc) {
+      store.loadDocument(compiled.doc);
+      if (compiled.analysisTab) store.setAnalysisTab(compiled.analysisTab);
+      pendingFitRef.current = true;
+    }
+  }, [route, store]);
+
+  // Fit viewport smoothly right after loading a script or clicking Kompiluj
+  useEffect(() => {
+    if (!pendingFitRef.current) return;
+    pendingFitRef.current = false;
+    const raf = window.requestAnimationFrame(() => {
+      store.fitToContent();
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [store.doc, codeOpen, store]);
+
+  const handleTogglePaletteCollapsed = useCallback(() => {
+    setPaletteCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('obwody_palette_collapsed_v1', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const handleToggleCode = useCallback(() => {
+    setCodeOpen((wasOpen) => {
+      if (!wasOpen) {
+        const isEmpty =
+          store.doc.circuit.components.length === 0 &&
+          store.doc.mathBlocks.length === 0 &&
+          store.doc.noteBlocks.length === 0;
+        if (!isEmpty) {
+          setCodeText(documentToObwodyScript(store.doc, store.analysisTab));
+        }
+      }
+      return !wasOpen;
+    });
+  }, [store.doc, store.analysisTab]);
+
+  const handleApplyCompiled = useCallback(
+    (doc: WorkspaceDocument, tab?: AnalysisTab, fit = false) => {
+      store.loadDocument(doc);
+      if (tab) store.setAnalysisTab(tab);
+      if (fit) pendingFitRef.current = true;
+    },
+    [store]
+  );
+
+  const handleImportObw = useCallback(
+    (source: string) => {
+      setCodeText(source);
+      setCodeOpen(true);
+      const compiled = compileObwodyScript(source);
+      if (compiled.ok && compiled.doc) {
+        store.loadDocument(compiled.doc);
+        if (compiled.analysisTab) store.setAnalysisTab(compiled.analysisTab);
+        pendingFitRef.current = true;
+      }
+    },
+    [store]
+  );
+
+  const handlePullFromCanvas = useCallback(() => {
+    setCodeText(documentToObwodyScript(store.doc, store.analysisTab));
+  }, [store.doc, store.analysisTab]);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -75,6 +198,128 @@ export const App: React.FC = () => {
     },
     []
   );
+
+  // Keep solverTarget valid when circuit components change (e.g. preset loaded or element deleted)
+  useEffect(() => {
+    const comps = store.doc.circuit.components;
+    if (solverTarget.kind === 'branch_current' || solverTarget.kind === 'branch_voltage') {
+      if (!comps.some((c) => c.id === solverTarget.componentId)) {
+        setSolverTarget(inferDefaultTarget(store.doc.circuit));
+      }
+    } else if (solverTarget.kind === 'power' && solverTarget.componentId) {
+      if (!comps.some((c) => c.id === solverTarget.componentId)) {
+        setSolverTarget(inferDefaultTarget(store.doc.circuit));
+      }
+    } else if ((solverTarget.kind === 'equivalent_z' || solverTarget.kind === 'thevenin') && comps.filter((c) => c.kind === 'terminal').length < 2) {
+      if (comps.length > 0) setSolverTarget(inferDefaultTarget(store.doc.circuit));
+    }
+  }, [store.doc.circuit, solverTarget]);
+
+  // Cancel picking mode if user leaves solver tab or closes inspector
+  useEffect(() => {
+    if (!store.inspectorOpen || store.analysisTab !== 'solver') {
+      setPickingTarget(false);
+    }
+  }, [store.inspectorOpen, store.analysisTab]);
+
+  const handleOpenSolver = useCallback(() => {
+    if (store.inspectorOpen && store.analysisTab === 'solver') {
+      store.setInspectorOpen(false);
+      setPickingTarget(false);
+    } else {
+      store.setAnalysisTab('solver');
+      store.setInspectorOpen(true);
+    }
+  }, [store]);
+
+  const handleGenerateProblem = useCallback(
+    (problem: GeneratedProblem, hideSolution: boolean) => {
+      store.loadDocument(problem.doc);
+      setActiveGeneratedProblem(problem);
+      setTrainingHidden(hideSolution);
+      setSolverTarget(problem.recommendedTarget);
+      setSolverMethod(problem.recommendedMethod);
+      setPickingTarget(false);
+      setSolverQuickEditId(null);
+      store.setAnalysisTab('solver');
+      store.setInspectorOpen(true);
+      pendingFitRef.current = true;
+    },
+    [store]
+  );
+
+  const handlePickCanvasComponent = useCallback(
+    (compId: string, explicitPick: boolean) => {
+      const comp = store.doc.circuit.components.find((c) => c.id === compId);
+      if (!comp) return;
+
+      if (comp.kind === 'resistor' || comp.kind === 'inductor' || comp.kind === 'capacitor') {
+        setSolverTarget((prev) => {
+          // If clicking the SAME component while already targeting it in pick mode, toggle I <-> U!
+          if (explicitPick && prev.kind === 'branch_current' && prev.componentId === comp.id) {
+            return { kind: 'branch_voltage', componentId: comp.id, polarity: 1 };
+          }
+          if (explicitPick && prev.kind === 'branch_voltage' && prev.componentId === comp.id) {
+            return { kind: 'branch_current', componentId: comp.id, direction: 1 };
+          }
+          // Preserve current vs voltage preference if user was already inspecting another element
+          if (prev.kind === 'branch_voltage') {
+            return { kind: 'branch_voltage', componentId: comp.id, polarity: 1 };
+          }
+          if (prev.kind === 'branch_current') {
+            return { kind: 'branch_current', componentId: comp.id, direction: 1 };
+          }
+          return comp.kind === 'capacitor'
+            ? { kind: 'branch_voltage', componentId: comp.id, polarity: 1 }
+            : { kind: 'branch_current', componentId: comp.id, direction: 1 };
+        });
+        setSolverQuickEditId(null);
+        setPickingTarget(false);
+        return;
+      }
+
+      if (comp.kind === 'terminal') {
+        const hasSources = store.doc.circuit.components.some(
+          (c) => c.kind === 'voltage_source' || c.kind === 'current_source'
+        );
+        setSolverTarget({ kind: hasSources ? 'thevenin' : 'equivalent_z' });
+        setSolverQuickEditId(null);
+        setPickingTarget(false);
+        return;
+      }
+
+      // Clicking a voltage/current source opens its compact inline value editor in Solver!
+      if (comp.kind === 'voltage_source' || comp.kind === 'current_source') {
+        setSolverQuickEditId(comp.id);
+        setPickingTarget(false);
+      }
+    },
+    [store.doc.circuit.components]
+  );
+
+  const handlePickCanvasWire = useCallback(
+    (wireId: string) => {
+      const nodeId = store.simResult.wireToNode[wireId];
+      if (nodeId === undefined) return;
+      const node = store.simResult.nodes.find((n) => n.nodeId === nodeId);
+      if (!node || node.isGround) return;
+      setSolverTarget({ kind: 'node_voltage', nodeId: node.nodeId, nodeName: node.name });
+      setPickingTarget(false);
+    },
+    [store.simResult]
+  );
+
+  const handleFlipSolverDirection = useCallback(() => {
+    setSolverTarget((prev) => {
+      if (prev.kind === 'branch_current') {
+        return { ...prev, direction: prev.direction === 1 ? -1 : 1 };
+      }
+      if (prev.kind === 'branch_voltage') {
+        return { ...prev, polarity: prev.polarity === 1 ? -1 : 1 };
+      }
+      return prev;
+    });
+  }, []);
 
   const handleOpenPresetFromDocs = useCallback(
     (presetId: string, openInspector = false) => {
@@ -114,6 +359,11 @@ export const App: React.FC = () => {
         store.redo();
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'e') {
+        e.preventDefault();
+        handleToggleCode();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
         if (store.selection) {
           e.preventDefault();
@@ -123,6 +373,12 @@ export const App: React.FC = () => {
       }
 
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      if (e.key === 'Escape' && pickingTarget) {
+        e.preventDefault();
+        setPickingTarget(false);
+        return;
+      }
 
       if (e.key === '?') {
         e.preventDefault();
@@ -160,7 +416,7 @@ export const App: React.FC = () => {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [store, route.view]);
+  }, [store, route.view, handleToggleCode, pickingTarget]);
 
   const handleExportSvg = () => {
     const svg = svgRef.current;
@@ -210,27 +466,99 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div style={{ width: '100vw', height: '100vh', position: 'relative' }}>
-      <InfiniteCanvas
-        store={store}
-        svgRef={svgRef}
-        onOpenPresets={() => setPresetsOpen(true)}
-        onOpenHelp={() => setHelpOpen(true)}
-      />
+    <div className="studio-shell">
       <TopBar
         store={store}
+        codeOpen={codeOpen}
+        onToggleCode={handleToggleCode}
+        onToggleMobilePalette={() => setMobilePaletteOpen((v) => !v)}
+        onOpenConnectAi={() => setConnectAiOpen(true)}
         onOpenPresets={() => setPresetsOpen(true)}
+        onOpenGenerator={() => setGeneratorOpen(true)}
+        onOpenSolver={handleOpenSolver}
         onOpenHelp={() => setHelpOpen(true)}
         onOpenDocs={() => navigateToDocs(DEFAULT_DOCS_PAGE)}
         onExportSvg={handleExportSvg}
+        onImportObw={handleImportObw}
       />
+
+      <div className="studio-body">
+        <ComponentPalette
+          store={store}
+          collapsed={paletteCollapsed}
+          onToggleCollapsed={handleTogglePaletteCollapsed}
+          mobileOpen={mobilePaletteOpen}
+          onCloseMobile={() => setMobilePaletteOpen(false)}
+        />
+
+        {codeOpen && (
+          <CodeSplitPane
+            code={codeText}
+            width={codeWidth}
+            onChangeCode={setCodeText}
+            onResizeWidth={setCodeWidth}
+            onApplyCompiled={handleApplyCompiled}
+            onPullFromCanvas={handlePullFromCanvas}
+            onClose={() => setCodeOpen(false)}
+          />
+        )}
+
+        <main className={`app-canvas-pane ${codeOpen ? 'split-open' : ''}`}>
+          <InfiniteCanvas
+            store={store}
+            svgRef={svgRef}
+            onOpenPresets={() => setPresetsOpen(true)}
+            onOpenHelp={() => setHelpOpen(true)}
+            solverActive={store.inspectorOpen && store.analysisTab === 'solver'}
+            solverTarget={solverTarget}
+            pickingTarget={pickingTarget}
+            onCancelPickingTarget={() => setPickingTarget(false)}
+            onPickCanvasComponent={handlePickCanvasComponent}
+            onPickCanvasWire={handlePickCanvasWire}
+            onFlipTargetDirection={handleFlipSolverDirection}
+            onQuickEditSolverComp={(id) => setSolverQuickEditId(id)}
+          />
+        </main>
+
+        <InspectorDrawer
+          store={store}
+          solverExpanded={solverExpanded}
+          onToggleSolverExpanded={() => setSolverExpanded((v) => !v)}
+          onOpenGenerator={() => setGeneratorOpen(true)}
+          solverTarget={solverTarget}
+          onChangeSolverTarget={setSolverTarget}
+          solverMethod={solverMethod}
+          onChangeSolverMethod={setSolverMethod}
+          pickingTarget={pickingTarget}
+          onTogglePickingTarget={() => {
+            store.setTool('select');
+            setPickingTarget((v) => !v);
+          }}
+          solverQuickEditId={solverQuickEditId}
+          onChangeSolverQuickEditId={setSolverQuickEditId}
+          activeGeneratedProblem={activeGeneratedProblem}
+          trainingHidden={trainingHidden}
+          onSetTrainingHidden={setTrainingHidden}
+          onClearGeneratedProblem={() => {
+            setActiveGeneratedProblem(null);
+            setTrainingHidden(false);
+          }}
+        />
+      </div>
+
       <BottomBar store={store} />
-      <InspectorDrawer store={store} />
+
       {presetsOpen && (
         <PresetsModal
           store={store}
           onClose={() => setPresetsOpen(false)}
           onOpenDocs={(pageId) => navigateToDocs(pageId ?? DEFAULT_DOCS_PAGE)}
+        />
+      )}
+      {generatorOpen && (
+        <ProblemGeneratorModal
+          onClose={() => setGeneratorOpen(false)}
+          onGenerate={handleGenerateProblem}
         />
       )}
       {helpOpen && (
@@ -242,6 +570,14 @@ export const App: React.FC = () => {
             setPresetsOpen(true);
           }}
           onOpenDocs={(pageId) => navigateToDocs(pageId ?? DEFAULT_DOCS_PAGE)}
+        />
+      )}
+      {connectAiOpen && (
+        <ConnectAiModal
+          onClose={() => setConnectAiOpen(false)}
+          onOpenCodeEditor={() => {
+            setCodeOpen(true);
+          }}
         />
       )}
     </div>

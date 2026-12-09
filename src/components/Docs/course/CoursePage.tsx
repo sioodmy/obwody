@@ -5,7 +5,7 @@ import { SectionHeading } from '../DocsPrimitives';
 import { buildDocsHash } from '../docsRoute';
 import type { DocsPageProps } from '../pages/StartPages';
 import { chapters, type Chapter } from './lessons';
-import { CourseLab, FilterExperiment, RampExperiment } from './Labs';
+import { CourseLab, FilterExperiment, MeshAcDeepDive, RampExperiment } from './Labs';
 import { CourseText } from './CourseText';
 import { LessonFilm } from './films/LessonFilm';
 import { Figure, ResistorNetworkFigure } from './Figures';
@@ -104,7 +104,10 @@ const labTitles: Record<Chapter['id'], string> = {
   'kurs-linie': 'Sonda na linii transmisyjnej',
   'kurs-rozproszenie': 'Dokąd płynie moc?',
 };
-export function CoursePage({ chapter, onSelectSection }: { chapter: Chapter } & Pick<DocsPageProps, 'onSelectSection'>) {
+export function CoursePage({ chapter, onSelectSection, onOpenPreset }: {
+  chapter: Chapter;
+  onOpenPreset?: (presetId: string, openAnalysis?: boolean) => void;
+} & Pick<DocsPageProps, 'onSelectSection'>) {
   const [film, setFilm] = useState<Chapter['topics'][number] | null>(null);
   const index = chapters.indexOf(chapter);
   return <>
@@ -142,6 +145,7 @@ export function CoursePage({ chapter, onSelectSection }: { chapter: Chapter } & 
       </div>
       {topic.id === 'filtr' && <FilterExperiment />}
       {topic.id === 'heaviside' && <RampExperiment />}
+      {topic.id === 'oczka-ze-zrodlem' && <MeshAcDeepDive onOpenPreset={onOpenPreset} />}
     </section>)}
     <SectionHeading id="laboratorium" pageId={chapter.id} onSelectSection={onSelectSection}><FlaskConical size={18}/> {labTitles[chapter.id]}</SectionHeading>
     <CourseLab id={chapter.id} />

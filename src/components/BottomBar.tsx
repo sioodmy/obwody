@@ -1,46 +1,54 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Minus, Plus, Grid3x3, Play, Pause, RotateCcw, Waves, Palette, Maximize2 } from 'lucide-react';
+import {
+  Minus,
+  Plus,
+  Grid3x3,
+  Play,
+  Pause,
+  RotateCcw,
+  Waves,
+  Palette,
+  Maximize2,
+  Eye,
+  EyeOff,
+} from 'lucide-react';
 import type { WorkspaceStore } from '../store/useWorkspaceStore';
-import type { AnalysisTab } from '../types/canvas';
+import type { ToolMode } from '../types/canvas';
 
 interface BottomBarProps {
   store: WorkspaceStore;
 }
 
-const TABS: Array<{ id: AnalysisTab; label: string; tip: string }> = [
-  {
-    id: 'sim',
-    label: 'Symulacja',
-    tip: 'Napięcia, prądy, potencjały węzłów i bilans mocy w całym obwodzie',
-  },
-  {
-    id: 'twoport',
-    label: 'Dwójnik A–B',
-    tip: 'Rezystancja/impedancja zastępcza, Thevenin, Norton i maksymalna moc (wymaga zacisków A i B)',
-  },
-  {
-    id: 'methods',
-    label: 'MNW / MPO',
-    tip: 'Gotowe równania metody napięć węzłowych, prądów oczkowych i superpozycji',
-  },
-  {
-    id: 'laplace',
-    label: 'Laplace t ≥ 0',
-    tip: 'Stany nieustalone po przełączeniu klucza w t = 0 (transformata, ułamki proste, odpowiedź w czasie)',
-  },
-];
-
 const SPEEDS = [0.25, 0.5, 1, 2];
+
+const STATUS_HINTS: Record<ToolMode, string> = {
+  select: 'Najedź na element lub przewód, by zmierzyć U i I · Dwuklik na tło dodaje wzór',
+  pan: 'Przesuwaj planszę przeciągając myszą · Kółko przybliża widok',
+  wire: 'Przewód: kliknij pin lub siatkę, aby połączyć · X zmienia zakręt · Esc kończy',
+  resistor: 'Wstawiasz Rezystor R · Tab obraca · Shift = wstaw kilka · Esc anuluje',
+  inductor: 'Wstawiasz Cewkę L · Tab obraca · Shift = wstaw kilka · Esc anuluje',
+  capacitor: 'Wstawiasz Kondensator C · Tab obraca · Shift = wstaw kilka · Esc anuluje',
+  voltage_source: 'Wstawiasz Źródło napięciowe E (strzałka od − do +) · Tab obraca',
+  current_source: 'Wstawiasz Źródło prądowe J · Tab obraca · Shift = wstaw kilka',
+  vcvs: 'Wstawiasz VCVS (α·u) · element sterujący wybierzesz w panelu Analiza',
+  vccs: 'Wstawiasz VCCS (γ·u) · element sterujący wybierzesz w panelu Analiza',
+  ccvs: 'Wstawiasz CCVS (ρ·i) · element sterujący wybierzesz w panelu Analiza',
+  cccs: 'Wstawiasz CCCS (β·i) · element sterujący wybierzesz w panelu Analiza',
+  switch_spst: 'Wstawiasz Klucz K · dwuklik przełącza, tryb t = 0 ustawisz po prawej',
+  switch_spdt: 'Wstawiasz Przełącznik 1 → 2 (S) · Tab obraca',
+  ground: 'Wstawiasz Masę GND (0 V) · kliknij dolny przewód lub pin',
+  terminal: 'Wstawiasz Zacisk A lub B (do Thevenina, Nortona i R_AB)',
+  voltmeter: 'Woltomierz: zaznacz element i kliknij „Zmierz U”, albo wstaw ręcznie',
+  ammeter: 'Amperomierz: kliknij istniejący przewód, by wstawić go szeregowo',
+  math: 'Kliknij dowolne miejsce na planszy, aby dodać blok obliczeń (wzór)',
+  plot: 'Kliknij dowolne miejsce na planszy, aby wstawić wykres',
+  note: 'Kliknij dowolne miejsce na planszy, aby dodać notatkę tekstową',
+};
 
 function formatSimTime(t: number, laplaceMode: boolean): string {
   const abs = Math.abs(t);
   const sign = t < 0 ? '−' : '';
-  let valStr = '';
-  if (abs > 0 && abs < 0.01) {
-    valStr = `${(abs * 1000).toFixed(2)} ms`;
-  } else {
-    valStr = `${abs.toFixed(2)} s`;
-  }
+  const valStr = abs > 0 && abs < 0.01 ? `${(abs * 1000).toFixed(2)} ms` : `${abs.toFixed(2)} s`;
   if (laplaceMode) {
     return t < 0 ? `t = ${sign}${valStr} (t<0)` : `t = ${valStr}`;
   }
@@ -49,7 +57,7 @@ function formatSimTime(t: number, laplaceMode: boolean): string {
 
 export const BottomBar: React.FC<BottomBarProps> = ({ store }) => {
   const zoomPct = Math.round(store.doc.viewport.zoom * 100);
-  const { simClock, laplaceAnimActive, doc } = store;
+  const { simClock, laplaceAnimActive, doc, simResult } = store;
   const hasCircuit = doc.circuit.components.length > 0;
 
   const [playing, setPlaying] = useState(() => simClock.isPlaying());
@@ -89,134 +97,75 @@ export const BottomBar: React.FC<BottomBarProps> = ({ store }) => {
     simClock.setSpeed(next);
   };
 
+  const modeBadge = !hasCircuit
+    ? null
+    : laplaceAnimActive
+      ? 'Laplace t≥0'
+      : simResult.ok
+        ? simResult.mode === 'dc'
+          ? 'DC'
+          : simResult.mode === 'ac'
+            ? `AC · ω=${Number(simResult.omega.toPrecision(3))}`
+            : 'Wieloczęst.'
+        : 'Błąd';
+
   return (
-    <>
-      {/* BOTTOM LEFT: Zoom, Fit to Content & Grid */}
-      <div
-        className="chrome-bar bottom-zoom-bar"
-        style={{
-          position: 'fixed',
-          left: 12,
-          bottom: 12,
-          height: 32,
-          display: 'flex',
-          alignItems: 'center',
-          padding: '0 4px',
-          gap: 2,
-          zIndex: 25,
-        }}
-      >
-        <button
-          type="button"
-          className="tool-btn"
-          style={{ width: 26, height: 26 }}
-          title="Pomniejsz widok"
-          onClick={() => stepZoom(-1)}
-        >
-          <Minus size={13} />
-        </button>
-        <button
-          type="button"
-          className="text-btn"
-          style={{ height: 26, padding: '0 6px', fontFamily: 'var(--font-mono)', fontSize: 11.5 }}
-          title="Kliknij, aby wyśrodkować i dopasować wszystko na ekranie"
-          onClick={store.fitToContent}
-        >
-          {zoomPct}%
-        </button>
-        <button
-          type="button"
-          className="tool-btn"
-          style={{ width: 26, height: 26 }}
-          title="Powiększ widok"
-          onClick={() => stepZoom(1)}
-        >
-          <Plus size={13} />
-        </button>
-        <div className="chrome-divider" />
-        <button
-          type="button"
-          className="tool-btn"
-          style={{ width: 26, height: 26 }}
-          title="Dopasuj widok do całego schematu i obliczeń (gdy zgubisz się na planszy)"
-          onClick={store.fitToContent}
-        >
-          <Maximize2 size={12.5} />
-        </button>
-        <button
-          type="button"
-          className={`tool-btn ${store.showGrid ? 'active' : ''}`}
-          style={{ width: 26, height: 26 }}
-          title="Pokaż / ukryj siatkę kropek"
-          onClick={() => store.setShowGrid((v) => !v)}
-        >
-          <Grid3x3 size={13} />
-        </button>
+    <footer className="studio-statusbar" onPointerDown={(e) => e.stopPropagation()}>
+      {/* LEFT: Circuit Mode Pill + Contextual Status Hint */}
+      <div className="statusbar-left">
+        {modeBadge && (
+          <span
+            className={`status-mode-pill ${!simResult.ok && !laplaceAnimActive ? 'is-err' : ''}`}
+            title={`Elementy na schemacie: ${doc.circuit.components.length}`}
+          >
+            {modeBadge}
+          </span>
+        )}
+        <span className="status-hint-text">{STATUS_HINTS[store.tool]}</span>
       </div>
 
-      {/* BOTTOM CENTER: Simulation Playback Transport (only when circuit exists) */}
+      {/* CENTER: Simulation Playback Transport & Visual Overlays */}
       {hasCircuit && (
-        <div
-          className="chrome-bar bottom-transport-bar"
-          style={{
-            position: 'fixed',
-            left: '50%',
-            bottom: 12,
-            transform: 'translateX(-50%)',
-            height: 32,
-            display: 'flex',
-            alignItems: 'center',
-            padding: '0 6px',
-            gap: 2,
-            zIndex: 25,
-          }}
-        >
+        <div className="statusbar-center bottom-transport-bar">
           <button
             type="button"
-            className={`tool-btn ${playing ? 'active' : ''}`}
-            style={{ width: 26, height: 26 }}
+            className={`status-icon-btn ${playing ? 'active' : ''}`}
             title={playing ? 'Zatrzymaj animację czasu i przepływu prądu' : 'Uruchom animację przepływu prądu'}
+            aria-label={playing ? 'Pauza' : 'Odtwórz'}
             onClick={() => simClock.toggle()}
           >
-            {playing ? <Pause size={13} /> : <Play size={13} />}
+            {playing ? <Pause size={12.5} /> : <Play size={12.5} />}
           </button>
           <button
             type="button"
-            className="tool-btn"
-            style={{ width: 26, height: 26 }}
+            className="status-icon-btn"
             title={laplaceAnimActive ? 'Odtwórz przełączenie klucza jeszcze raz od t < 0' : 'Wyzeruj zegar symulacji (t = 0)'}
+            aria-label="Reset zegara"
             onClick={() => simClock.reset()}
           >
-            <RotateCcw size={12.5} />
+            <RotateCcw size={12} />
           </button>
           <button
             type="button"
-            className="text-btn"
-            style={{ height: 24, padding: '0 6px', fontFamily: 'var(--font-mono)', fontSize: 11 }}
-            title="Prędkość animacji (kliknij, aby zwolnić lub przyspieszyć)"
+            className="status-pill-btn mono"
+            title="Prędkość animacji (kliknij, aby zmienić)"
             onClick={cycleSpeed}
           >
             {speed}×
           </button>
           <span
             ref={clockTextRef}
-            style={{
-              fontFamily: 'var(--font-mono)',
-              fontSize: 11,
-              color: 'var(--ink-muted)',
-              padding: '0 6px',
-              minWidth: laplaceAnimActive ? 105 : 64,
-              textAlign: 'center',
-              userSelect: 'none',
-            }}
+            className="status-clock"
+            style={{ minWidth: laplaceAnimActive ? 104 : 62 }}
           >
             t = 0.00 s
           </span>
-          <div className="chrome-divider" />
+
+          <div className="statusbar-sep" />
+
           <button
             type="button"
-            className={`text-btn ${store.showCurrentFlow ? 'active' : ''}`}
-            style={{ height: 24, padding: '0 7px', fontSize: 11 }}
+            className={`status-pill-btn ${store.showCurrentFlow ? 'active' : ''}`}
             title="Płynące kropki w przewodach pokazują kierunek i wielkość prądu"
             onClick={() => store.setShowCurrentFlow((v) => !v)}
           >
@@ -225,63 +174,73 @@ export const BottomBar: React.FC<BottomBarProps> = ({ store }) => {
           </button>
           <button
             type="button"
-            className={`text-btn ${store.showVoltageColor ? 'active' : ''}`}
-            style={{ height: 24, padding: '0 7px', fontSize: 11 }}
-            title="Kolorowanie potencjałów na przewodach: czerwony = +V, czarny = 0 V, niebieski = −V"
+            className={`status-pill-btn ${store.showVoltageColor ? 'active' : ''}`}
+            title="Kolorowanie potencjałów na przewodach: czerwony = +V, neutralny = 0 V, niebieski = −V"
             onClick={() => store.setShowVoltageColor((v) => !v)}
           >
             <Palette size={12} />
             <span>Potencjał</span>
           </button>
+          <button
+            type="button"
+            className={`status-pill-btn ${store.showAnnotations ? 'active' : ''}`}
+            title="Pokaż lub ukryj etykiety prądów i napięć węzłów bezpośrednio na schemacie"
+            onClick={() => store.setShowAnnotations((v) => !v)}
+          >
+            {store.showAnnotations ? <Eye size={12} /> : <EyeOff size={12} />}
+            <span className="measures-button-label">Pomiary</span>
+          </button>
         </div>
       )}
 
-      {/* BOTTOM RIGHT: Analysis Mode Tabs */}
-      <div
-        className="chrome-bar bottom-tabs-bar"
-        style={{
-          position: 'fixed',
-          right: 12,
-          bottom: 12,
-          height: 32,
-          display: 'flex',
-          alignItems: 'center',
-          padding: '0 4px',
-          zIndex: 25,
-        }}
-      >
-        {TABS.map((t) => {
-          const isActive = store.inspectorOpen && store.analysisTab === t.id;
-          const showDot = t.id === 'sim' && store.diagnostics.hasActionableIssue;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              title={t.tip}
-              className={`mode-tab ${isActive ? 'active' : ''}`}
-              onClick={() => {
-                if (store.inspectorOpen && store.analysisTab === t.id) {
-                  store.setInspectorOpen(false);
-                } else {
-                  store.setAnalysisTab(t.id);
-                  store.setInspectorOpen(true);
-                }
-              }}
-            >
-              <span>{t.label}</span>
-              {showDot && (
-                <span
-                  className="drawer-tab-dot"
-                  style={{
-                    marginLeft: 4,
-                    background: store.diagnostics.isBroken ? 'var(--danger)' : 'var(--amber)',
-                  }}
-                />
-              )}
-            </button>
-          );
-        })}
+      {/* RIGHT: Grid & Viewport Zoom Controls */}
+      <div className="statusbar-right">
+        <button
+          type="button"
+          className={`status-icon-btn ${store.showGrid ? 'active' : ''}`}
+          title="Pokaż / ukryj siatkę kropek"
+          aria-label="Siatka"
+          onClick={() => store.setShowGrid((v) => !v)}
+        >
+          <Grid3x3 size={13} />
+        </button>
+        <div className="statusbar-sep" />
+        <button
+          type="button"
+          className="status-icon-btn"
+          title="Pomniejsz widok"
+          aria-label="Pomniejsz"
+          onClick={() => stepZoom(-1)}
+        >
+          <Minus size={12.5} />
+        </button>
+        <button
+          type="button"
+          className="status-pill-btn mono"
+          title="Kliknij, aby wyśrodkować i dopasować wszystko na ekranie"
+          onClick={store.fitToContent}
+        >
+          {zoomPct}%
+        </button>
+        <button
+          type="button"
+          className="status-icon-btn"
+          title="Powiększ widok"
+          aria-label="Powiększ"
+          onClick={() => stepZoom(1)}
+        >
+          <Plus size={12.5} />
+        </button>
+        <button
+          type="button"
+          className="status-icon-btn"
+          title="Dopasuj widok do całego schematu i obliczeń"
+          aria-label="Dopasuj widok"
+          onClick={store.fitToContent}
+        >
+          <Maximize2 size={12} />
+        </button>
       </div>
-    </>
+    </footer>
   );
 };

@@ -1,6 +1,7 @@
 import { analyzeCircuitMethods } from '../src/engine/circuit/methods';
 import { solveCircuitLaplace } from '../src/engine/circuit/laplaceCircuit';
 import { simulateCircuitSteadyState } from '../src/engine/circuit/mna';
+import { diagnoseCircuit } from '../src/engine/circuit/diagnostics';
 import {
   NetlistError,
   parseLogicalCircuit,
@@ -8,6 +9,15 @@ import {
   type ParsedCircuit,
 } from '../src/engine/circuit/logicalNetlist';
 import { analyzeTwoPort } from '../src/engine/circuit/twoPort';
+import {
+  extractMathVariables,
+  evaluateWorksheet,
+  evalSimpleExprToReal,
+  type CircuitBindings,
+} from '../src/engine/math/evaluator';
+import { compileObwodyScript, encodeScriptForHash } from '../src/engine/script/compiler';
+import { DIM_NONE, DIM_OHM, DIM_V, DIM_A, DIM_WATT } from '../src/engine/units';
+import { c } from '../src/engine/complex';
 import { formatLaplace, formatMethods, formatSimulation, formatTwoPort, roundValue } from './format';
 import { GUIDE } from './guide';
 
@@ -218,6 +228,22 @@ export const TOOLS: ToolDefinition[] = [
     description:
       'Returns a compact reference for the netlist format, element types, source forms, sign conventions, and worked examples. Call this when unsure how to describe a circuit.',
     inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'evaluate_script',
+    title: 'Compile, simulate, and verify an ObwodyScript (.obw) worksheet',
+    description:
+      'Compiles an ObwodyScript (.obw) document into a schematic + symbolic math blocks + plots, runs circuit simulation and diagnostics, evaluates every symbolic math and matrix block, and returns verified results plus a shareHash (#/script=...) that opens directly in the Obwody web app.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        script: {
+          type: 'string',
+          description: 'Full ObwodyScript (.obw) source text.',
+        },
+      },
+      required: ['script'],
+    },
   },
 ];
 
@@ -542,6 +568,9 @@ export function callTool(name: string, args: unknown): JsonRecord {
       case 'circuit_guide':
         return { ok: true, guide: GUIDE };
 
+      case 'evaluate_script':
+        return evaluateObwodyScriptTool(args);
+
       default:
         throw new NetlistError(`Unknown tool "${name}".`);
     }
@@ -551,6 +580,118 @@ export function callTool(name: string, args: unknown): JsonRecord {
       error: error instanceof Error ? error.message : String(error),
     };
   }
+}
+
+function evaluateObwodyScriptTool(args: unknown): Record<string, unknown> {
+  if (!isRecord(args) || typeof args.script !== 'string') {
+    throw new NetlistError('Expected { "script": "<ObwodyScript source>" }.');
+  }
+  const source = args.script;
+  const compiled = compileObwodyScript(source);
+  if (!compiled.ok || !compiled.doc) {
+    return {
+      ok: false,
+      compileErrors: compiled.errors,
+      warnings: compiled.warnings,
+    };
+  }
+
+  const doc = compiled.doc;
+  const mathRealEnv = extractMathVariables(doc.mathBlocks);
+  const hasCircuit = doc.circuit.components.length > 0;
+  const simResult = hasCircuit ? simulateCircuitSteadyState(doc.circuit, mathRealEnv) : null;
+  const twoPortResult = hasCircuit ? analyzeTwoPort(doc.circuit, mathRealEnv) : null;
+  const diag = hasCircuit && simResult && twoPortResult
+    ? diagnoseCircuit(doc.circuit, simResult, twoPortResult, mathRealEnv)
+    : null;
+
+  let bindings: CircuitBindings | undefined;
+  if (hasCircuit && simResult && twoPortResult) {
+    const componentValues: Record<string, number> = {};
+    for (const comp of doc.circuit.components) {
+      if (['resistor', 'inductor', 'capacitor'].includes(comp.kind) && comp.label) {
+        const v = evalSimpleExprToReal(comp.valueExpr, mathRealEnv);
+        if (v !== null && !(comp.label in mathRealEnv)) {
+          componentValues[comp.label] = v;
+        }
+      }
+    }
+    const findBranchByLabel = (lbl: string) => {
+      const comp = doc.circuit.components.find((x) => x.label === lbl);
+      return comp ? simResult.branches[comp.id] : undefined;
+    };
+    const specials: CircuitBindings['specials'] = {};
+    if (twoPortResult.ok) {
+      specials['Z_AB'] = { val: twoPortResult.zg, dim: DIM_OHM };
+      specials['R_AB'] = { val: twoPortResult.zg, dim: DIM_OHM };
+      specials['Y_AB'] = { val: twoPortResult.yg, dim: DIM_NONE };
+      specials['Z_g'] = { val: twoPortResult.zg, dim: DIM_OHM };
+      specials['Y_g'] = { val: twoPortResult.yg, dim: DIM_NONE };
+      specials['E_g'] = { val: twoPortResult.eg, dim: DIM_V };
+      specials['I_g'] = { val: twoPortResult.ig, dim: DIM_A };
+      if (twoPortResult.matching) {
+        specials['P_max'] = { val: c(twoPortResult.matching.pMax, 0), dim: DIM_WATT };
+        specials['P_dys'] = { val: c(twoPortResult.matching.pMax, 0), dim: DIM_WATT };
+        specials['Z_0'] = { val: twoPortResult.matching.z0, dim: DIM_OHM };
+      }
+    }
+    bindings = {
+      componentValues,
+      specials,
+      probeNode: (lbl) => simResult.nodes.find((nd) => nd.name === lbl)?.potential ?? null,
+      probeVoltage: (lbl) => findBranchByLabel(lbl)?.voltage ?? null,
+      probeCurrent: (lbl) => findBranchByLabel(lbl)?.current ?? null,
+      probeImpedance: (lbl) => findBranchByLabel(lbl)?.impedance ?? null,
+      probePower: (lbl) => findBranchByLabel(lbl)?.activePower ?? null,
+    };
+  }
+
+  const ws = evaluateWorksheet(doc.mathBlocks, bindings);
+  const mathResults = doc.mathBlocks.map((b) => {
+    const r = ws.results[b.id];
+    return {
+      expr: b.expr,
+      resultLatex: r?.resultLatex ?? '',
+      ...(r?.secondaryLatex ? { secondaryLatex: r.secondaryLatex } : {}),
+      ...(r?.detailsLatex ? { detailsLatex: r.detailsLatex } : {}),
+      ...(r?.error ? { error: r.error } : {}),
+    };
+  });
+
+  const mathErrors = mathResults.filter((m) => m.error);
+  const circuitErrors = diag ? diag.items.filter((it) => it.severity === 'error') : [];
+  const ok = mathErrors.length === 0 && circuitErrors.length === 0;
+
+  return {
+    ok,
+    title: doc.title,
+    summary: {
+      components: doc.circuit.components.length,
+      wires: doc.circuit.wires.length,
+      mathBlocks: doc.mathBlocks.length,
+      noteBlocks: doc.noteBlocks.length,
+      plotBlocks: doc.plotBlocks.length,
+    },
+    shareHash: `#/script=${encodeScriptForHash(source)}&split=1`,
+    mathResults,
+    ...(hasCircuit && simResult
+      ? {
+          circuit: {
+            ok: simResult.ok,
+            mode: simResult.mode,
+            omega: simResult.omega,
+            error: simResult.error,
+            diagnostics: diag?.items.map((it) => ({
+              severity: it.severity,
+              code: it.id,
+              title: it.title,
+              detail: it.detail,
+            })),
+          },
+        }
+      : {}),
+    ...(twoPortResult?.ok ? { twoPort: formatTwoPort(twoPortResult) } : {}),
+  };
 }
 
 export function toolNames(): string[] {
