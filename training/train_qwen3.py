@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import gc
+import inspect
 import json
 import os
 from pathlib import Path
@@ -149,7 +150,7 @@ def main() -> None:
         gradient_accumulation_steps=args.grad_accum,
         learning_rate=args.lr,
         lr_scheduler_type="cosine",
-        warmup_ratio=0.06,
+        warmup_steps=30,
         weight_decay=0.01,
         logging_steps=10,
         save_strategy="epoch",
@@ -162,23 +163,29 @@ def main() -> None:
         report_to="none",
         dataset_text_field="text",
         max_length=args.max_len,
+        max_seq_length=args.max_len,
         packing=False,
     )
 
-    # Handle minor TRL version differences (max_length vs max_seq_length)
-    try:
-        train_args = SFTConfig(**sft_kwargs)
-    except TypeError:
-        sft_kwargs["max_seq_length"] = sft_kwargs.pop("max_length")
-        train_args = SFTConfig(**sft_kwargs)
+    valid_sft_params = set(inspect.signature(SFTConfig.__init__).parameters.keys())
+    if "max_length" in valid_sft_params and "max_seq_length" in valid_sft_params:
+        sft_kwargs.pop("max_seq_length", None)
+    filtered_sft_kwargs = {k: v for k, v in sft_kwargs.items() if k in valid_sft_params}
+    train_args = SFTConfig(**filtered_sft_kwargs)
 
-    trainer = SFTTrainer(
+    trainer_params = set(inspect.signature(SFTTrainer.__init__).parameters.keys())
+    trainer_kwargs = dict(
         model=model,
         args=train_args,
         train_dataset=train_ds,
         eval_dataset=eval_ds,
-        processing_class=tokenizer,
     )
+    if "processing_class" in trainer_params:
+        trainer_kwargs["processing_class"] = tokenizer
+    elif "tokenizer" in trainer_params:
+        trainer_kwargs["tokenizer"] = tokenizer
+
+    trainer = SFTTrainer(**trainer_kwargs)
 
     print("[train] Starting QLoRA fine-tuning ...")
     trainer.train()
