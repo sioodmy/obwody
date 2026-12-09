@@ -107,13 +107,18 @@ def main() -> None:
     )
 
     print(f"[train] Loading {args.base_model} in 4-bit NF4 ...")
-    model = AutoModelForCausalLM.from_pretrained(
-        args.base_model,
+    from_pretrained_kwargs = dict(
         quantization_config=bnb_config,
         device_map={"": 0} if torch.cuda.is_available() else "auto",
         trust_remote_code=True,
         attn_implementation="sdpa",
+        use_kernels=False,
     )
+    try:
+        model = AutoModelForCausalLM.from_pretrained(args.base_model, **from_pretrained_kwargs)
+    except TypeError:
+        from_pretrained_kwargs.pop("use_kernels", None)
+        model = AutoModelForCausalLM.from_pretrained(args.base_model, **from_pretrained_kwargs)
     model.config.use_cache = False
     model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
 
@@ -190,12 +195,17 @@ def main() -> None:
         torch.cuda.empty_cache()
 
     print(f"[merge] Merging LoRA adapter into FP16 HuggingFace weights -> {merged_dir}")
-    base_fp16 = AutoModelForCausalLM.from_pretrained(
-        args.base_model,
+    merge_kwargs = dict(
         torch_dtype=torch.float16,
         device_map="cpu",
         trust_remote_code=True,
+        use_kernels=False,
     )
+    try:
+        base_fp16 = AutoModelForCausalLM.from_pretrained(args.base_model, **merge_kwargs)
+    except TypeError:
+        merge_kwargs.pop("use_kernels", None)
+        base_fp16 = AutoModelForCausalLM.from_pretrained(args.base_model, **merge_kwargs)
     merged = PeftModel.from_pretrained(base_fp16, str(lora_dir))
     merged = merged.merge_and_unload()
     merged.save_pretrained(str(merged_dir), safe_serialization=True, max_shard_size="4GB")

@@ -31,7 +31,7 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
     Write-Host "[2/7] uv juz zainstalowany." -ForegroundColor Green
 }
 
-# 3. Clone or update repo if needed
+# 3. Clone or update repo
 if (-not (Test-Path (Join-Path $WorkDir "training\train_qwen3.py"))) {
     Write-Host "[3/7] Pobieram repozytorium do $WorkDir ..." -ForegroundColor Yellow
     if (Get-Command git -ErrorAction SilentlyContinue) {
@@ -54,7 +54,15 @@ if (-not (Test-Path (Join-Path $WorkDir "training\train_qwen3.py"))) {
         Move-Item $inner.FullName $WorkDir
     }
 } else {
-    Write-Host "[3/7] Uzywam lokalnego repozytorium: $WorkDir" -ForegroundColor Green
+    Write-Host "[3/7] Aktualizuje lokalne repozytorium: $WorkDir" -ForegroundColor Green
+    if ((Get-Command git -ErrorAction SilentlyContinue) -and (Test-Path (Join-Path $WorkDir ".git"))) {
+        Push-Location $WorkDir
+        git pull --ff-only
+        Pop-Location
+    } else {
+        $rawBase = ($RepoUrl -replace '\.git$', '') -replace 'github\.com', 'raw.githubusercontent.com'
+        Invoke-WebRequest -Uri "$rawBase/main/training/train_qwen3.py" -OutFile (Join-Path $WorkDir "training\train_qwen3.py")
+    }
 }
 
 Set-Location $WorkDir
