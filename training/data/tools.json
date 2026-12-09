@@ -1,0 +1,827 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "get_workspace",
+      "description": "Odczytuje aktualny obwód z canvasu użytkownika (skrypt .obw, elementy, węzły, bloki math, błędy diagnostyczne). Użyj zawsze, gdy użytkownik pyta o „ten obwód”, „mój schemat” lub „co mam na ekranie”.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "check_circuit",
+      "description": "Sprawdza topologię i poprawność obwodu (brak masy, zwarcia źródeł napięcia, wiszące źródła prądu, wyspy). Użyj do weryfikacji obwodu przed lub po wykryciu problemu.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "use_workspace": {
+            "type": "boolean",
+            "description": "Jeśli true, używa aktualnego obwodu z canvasu użytkownika zamiast podawać elements."
+          },
+          "elements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "np. \"R1\", \"E1\", \"C1\""
+                },
+                "type": {
+                  "type": "string",
+                  "description": "R, L, C, V, I, E (VCVS), G (VCCS), H (CCVS), F (CCCS), SW, SW3, A, VM"
+                },
+                "nodes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Nazwy węzłów, np. [\"n1\",\"0\"]. \"0\" to masa. Dla V: [+,-], dla I: [skąd,dokąd]."
+                },
+                "value": {
+                  "type": "string",
+                  "description": "Wartość R/L/C lub wzmocnienie, np. \"1k\", \"10u\", \"5\"."
+                },
+                "dc": {
+                  "type": "string",
+                  "description": "Wartość DC dla V/I, np. \"12\"."
+                },
+                "ac": {
+                  "type": "object",
+                  "properties": {
+                    "amp": {
+                      "type": "string"
+                    },
+                    "omega": {
+                      "type": "string"
+                    },
+                    "phase": {
+                      "type": "string"
+                    },
+                    "wave": {
+                      "type": "string",
+                      "enum": [
+                        "sin",
+                        "cos"
+                      ]
+                    }
+                  }
+                },
+                "phasor": {
+                  "type": "string",
+                  "description": "Wskaz skuteczny, np. \"10*exp(j*pi/4)\" lub \"6+8j\"."
+                },
+                "omega": {
+                  "type": "string",
+                  "description": "Pulsacja omega [rad/s] dla wskazu."
+                },
+                "time": {
+                  "type": "string",
+                  "description": "Sygnał czasowy dla Laplace’a, np. \"10*u(t)\"."
+                },
+                "mode": {
+                  "type": "string",
+                  "description": "Tryb klucza SW: closed, open, open_at_t0, close_at_t0."
+                },
+                "initial": {
+                  "type": "string",
+                  "description": "Warunek początkowy u_C(0-) lub i_L(0-)."
+                },
+                "control": {
+                  "type": "string",
+                  "description": "Element sterujący dla źródeł zależnych."
+                }
+              },
+              "required": [
+                "type",
+                "nodes"
+              ]
+            },
+            "description": "Lista elementów logicznych obwodu (pomiń gdy use_workspace=true)."
+          },
+          "omega": {
+            "type": "string",
+            "description": "Domyślna pulsacja omega [rad/s] dla obwodów AC."
+          },
+          "env": {
+            "type": "object",
+            "description": "Opcjonalne zmienne liczbowe, np. {\"R\": 10}."
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "simulate_circuit",
+      "description": "Dokładnie symuluje obwód DC lub AC (metoda symboliczna, wiele częstotliwości). Zwraca potencjały węzłów, napięcia, prądy, impedancje i moce oraz wyświetla schemat i tabelę wyników.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "use_workspace": {
+            "type": "boolean",
+            "description": "Jeśli true, używa aktualnego obwodu z canvasu użytkownika zamiast podawać elements."
+          },
+          "elements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "np. \"R1\", \"E1\", \"C1\""
+                },
+                "type": {
+                  "type": "string",
+                  "description": "R, L, C, V, I, E (VCVS), G (VCCS), H (CCVS), F (CCCS), SW, SW3, A, VM"
+                },
+                "nodes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Nazwy węzłów, np. [\"n1\",\"0\"]. \"0\" to masa. Dla V: [+,-], dla I: [skąd,dokąd]."
+                },
+                "value": {
+                  "type": "string",
+                  "description": "Wartość R/L/C lub wzmocnienie, np. \"1k\", \"10u\", \"5\"."
+                },
+                "dc": {
+                  "type": "string",
+                  "description": "Wartość DC dla V/I, np. \"12\"."
+                },
+                "ac": {
+                  "type": "object",
+                  "properties": {
+                    "amp": {
+                      "type": "string"
+                    },
+                    "omega": {
+                      "type": "string"
+                    },
+                    "phase": {
+                      "type": "string"
+                    },
+                    "wave": {
+                      "type": "string",
+                      "enum": [
+                        "sin",
+                        "cos"
+                      ]
+                    }
+                  }
+                },
+                "phasor": {
+                  "type": "string",
+                  "description": "Wskaz skuteczny, np. \"10*exp(j*pi/4)\" lub \"6+8j\"."
+                },
+                "omega": {
+                  "type": "string",
+                  "description": "Pulsacja omega [rad/s] dla wskazu."
+                },
+                "time": {
+                  "type": "string",
+                  "description": "Sygnał czasowy dla Laplace’a, np. \"10*u(t)\"."
+                },
+                "mode": {
+                  "type": "string",
+                  "description": "Tryb klucza SW: closed, open, open_at_t0, close_at_t0."
+                },
+                "initial": {
+                  "type": "string",
+                  "description": "Warunek początkowy u_C(0-) lub i_L(0-)."
+                },
+                "control": {
+                  "type": "string",
+                  "description": "Element sterujący dla źródeł zależnych."
+                }
+              },
+              "required": [
+                "type",
+                "nodes"
+              ]
+            },
+            "description": "Lista elementów logicznych obwodu (pomiń gdy use_workspace=true)."
+          },
+          "omega": {
+            "type": "string",
+            "description": "Domyślna pulsacja omega [rad/s] dla obwodów AC."
+          },
+          "env": {
+            "type": "object",
+            "description": "Opcjonalne zmienne liczbowe, np. {\"R\": 10}."
+          },
+          "title": {
+            "type": "string",
+            "description": "Krótki tytuł schematu do wyświetlenia w widgecie."
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "simulate_transient",
+      "description": "Rozwiązuje stan nieustalony metodą operatorową Laplace’a dla t >= 0 (klucze, warunki początkowe u_C(0-), i_L(0-), źródła czasowe). Zwraca wzory w dziedzinie s i czasu oraz rysuje wykres przebiegu.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "use_workspace": {
+            "type": "boolean",
+            "description": "Jeśli true, używa aktualnego obwodu z canvasu użytkownika zamiast podawać elements."
+          },
+          "elements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "np. \"R1\", \"E1\", \"C1\""
+                },
+                "type": {
+                  "type": "string",
+                  "description": "R, L, C, V, I, E (VCVS), G (VCCS), H (CCVS), F (CCCS), SW, SW3, A, VM"
+                },
+                "nodes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Nazwy węzłów, np. [\"n1\",\"0\"]. \"0\" to masa. Dla V: [+,-], dla I: [skąd,dokąd]."
+                },
+                "value": {
+                  "type": "string",
+                  "description": "Wartość R/L/C lub wzmocnienie, np. \"1k\", \"10u\", \"5\"."
+                },
+                "dc": {
+                  "type": "string",
+                  "description": "Wartość DC dla V/I, np. \"12\"."
+                },
+                "ac": {
+                  "type": "object",
+                  "properties": {
+                    "amp": {
+                      "type": "string"
+                    },
+                    "omega": {
+                      "type": "string"
+                    },
+                    "phase": {
+                      "type": "string"
+                    },
+                    "wave": {
+                      "type": "string",
+                      "enum": [
+                        "sin",
+                        "cos"
+                      ]
+                    }
+                  }
+                },
+                "phasor": {
+                  "type": "string",
+                  "description": "Wskaz skuteczny, np. \"10*exp(j*pi/4)\" lub \"6+8j\"."
+                },
+                "omega": {
+                  "type": "string",
+                  "description": "Pulsacja omega [rad/s] dla wskazu."
+                },
+                "time": {
+                  "type": "string",
+                  "description": "Sygnał czasowy dla Laplace’a, np. \"10*u(t)\"."
+                },
+                "mode": {
+                  "type": "string",
+                  "description": "Tryb klucza SW: closed, open, open_at_t0, close_at_t0."
+                },
+                "initial": {
+                  "type": "string",
+                  "description": "Warunek początkowy u_C(0-) lub i_L(0-)."
+                },
+                "control": {
+                  "type": "string",
+                  "description": "Element sterujący dla źródeł zależnych."
+                }
+              },
+              "required": [
+                "type",
+                "nodes"
+              ]
+            },
+            "description": "Lista elementów logicznych obwodu (pomiń gdy use_workspace=true)."
+          },
+          "omega": {
+            "type": "string",
+            "description": "Domyślna pulsacja omega [rad/s] dla obwodów AC."
+          },
+          "env": {
+            "type": "object",
+            "description": "Opcjonalne zmienne liczbowe, np. {\"R\": 10}."
+          },
+          "signals": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Lista sygnałów do wyznaczenia, np. [\"U:C1\", \"I:L1\", \"V:out\"]."
+          },
+          "t_max": {
+            "type": "number",
+            "description": "Maksymalny czas wykresu w sekundach (opcjonalny; dobierany automatycznie)."
+          },
+          "laplaceInitMode": {
+            "type": "string",
+            "enum": [
+              "steady_state",
+              "zero"
+            ],
+            "description": "steady_state (domyślne z t<0) lub zero (zerowe warunki początkowe)."
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "analyze_methods",
+      "description": "Wyznacza równania krok po kroku metodą napięć węzłowych (MNW), prądów oczkowych (MPO) oraz superpozycji w LaTeX.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "use_workspace": {
+            "type": "boolean",
+            "description": "Jeśli true, używa aktualnego obwodu z canvasu użytkownika zamiast podawać elements."
+          },
+          "elements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "np. \"R1\", \"E1\", \"C1\""
+                },
+                "type": {
+                  "type": "string",
+                  "description": "R, L, C, V, I, E (VCVS), G (VCCS), H (CCVS), F (CCCS), SW, SW3, A, VM"
+                },
+                "nodes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Nazwy węzłów, np. [\"n1\",\"0\"]. \"0\" to masa. Dla V: [+,-], dla I: [skąd,dokąd]."
+                },
+                "value": {
+                  "type": "string",
+                  "description": "Wartość R/L/C lub wzmocnienie, np. \"1k\", \"10u\", \"5\"."
+                },
+                "dc": {
+                  "type": "string",
+                  "description": "Wartość DC dla V/I, np. \"12\"."
+                },
+                "ac": {
+                  "type": "object",
+                  "properties": {
+                    "amp": {
+                      "type": "string"
+                    },
+                    "omega": {
+                      "type": "string"
+                    },
+                    "phase": {
+                      "type": "string"
+                    },
+                    "wave": {
+                      "type": "string",
+                      "enum": [
+                        "sin",
+                        "cos"
+                      ]
+                    }
+                  }
+                },
+                "phasor": {
+                  "type": "string",
+                  "description": "Wskaz skuteczny, np. \"10*exp(j*pi/4)\" lub \"6+8j\"."
+                },
+                "omega": {
+                  "type": "string",
+                  "description": "Pulsacja omega [rad/s] dla wskazu."
+                },
+                "time": {
+                  "type": "string",
+                  "description": "Sygnał czasowy dla Laplace’a, np. \"10*u(t)\"."
+                },
+                "mode": {
+                  "type": "string",
+                  "description": "Tryb klucza SW: closed, open, open_at_t0, close_at_t0."
+                },
+                "initial": {
+                  "type": "string",
+                  "description": "Warunek początkowy u_C(0-) lub i_L(0-)."
+                },
+                "control": {
+                  "type": "string",
+                  "description": "Element sterujący dla źródeł zależnych."
+                }
+              },
+              "required": [
+                "type",
+                "nodes"
+              ]
+            },
+            "description": "Lista elementów logicznych obwodu (pomiń gdy use_workspace=true)."
+          },
+          "omega": {
+            "type": "string",
+            "description": "Domyślna pulsacja omega [rad/s] dla obwodów AC."
+          },
+          "env": {
+            "type": "object",
+            "description": "Opcjonalne zmienne liczbowe, np. {\"R\": 10}."
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "analyze_two_port",
+      "description": "Wyznacza dwójnik zastępczy Thévenina/Nortona (E_g, I_g, Z_g, Z_AB(jw), Z_AB(s), symboliczne R_AB) oraz dopasowanie na maksymalną moc czynną P_max między parą zacisków.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "use_workspace": {
+            "type": "boolean",
+            "description": "Jeśli true, używa aktualnego obwodu z canvasu użytkownika zamiast podawać elements."
+          },
+          "elements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "np. \"R1\", \"E1\", \"C1\""
+                },
+                "type": {
+                  "type": "string",
+                  "description": "R, L, C, V, I, E (VCVS), G (VCCS), H (CCVS), F (CCCS), SW, SW3, A, VM"
+                },
+                "nodes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Nazwy węzłów, np. [\"n1\",\"0\"]. \"0\" to masa. Dla V: [+,-], dla I: [skąd,dokąd]."
+                },
+                "value": {
+                  "type": "string",
+                  "description": "Wartość R/L/C lub wzmocnienie, np. \"1k\", \"10u\", \"5\"."
+                },
+                "dc": {
+                  "type": "string",
+                  "description": "Wartość DC dla V/I, np. \"12\"."
+                },
+                "ac": {
+                  "type": "object",
+                  "properties": {
+                    "amp": {
+                      "type": "string"
+                    },
+                    "omega": {
+                      "type": "string"
+                    },
+                    "phase": {
+                      "type": "string"
+                    },
+                    "wave": {
+                      "type": "string",
+                      "enum": [
+                        "sin",
+                        "cos"
+                      ]
+                    }
+                  }
+                },
+                "phasor": {
+                  "type": "string",
+                  "description": "Wskaz skuteczny, np. \"10*exp(j*pi/4)\" lub \"6+8j\"."
+                },
+                "omega": {
+                  "type": "string",
+                  "description": "Pulsacja omega [rad/s] dla wskazu."
+                },
+                "time": {
+                  "type": "string",
+                  "description": "Sygnał czasowy dla Laplace’a, np. \"10*u(t)\"."
+                },
+                "mode": {
+                  "type": "string",
+                  "description": "Tryb klucza SW: closed, open, open_at_t0, close_at_t0."
+                },
+                "initial": {
+                  "type": "string",
+                  "description": "Warunek początkowy u_C(0-) lub i_L(0-)."
+                },
+                "control": {
+                  "type": "string",
+                  "description": "Element sterujący dla źródeł zależnych."
+                }
+              },
+              "required": [
+                "type",
+                "nodes"
+              ]
+            },
+            "description": "Lista elementów logicznych obwodu (pomiń gdy use_workspace=true)."
+          },
+          "omega": {
+            "type": "string",
+            "description": "Domyślna pulsacja omega [rad/s] dla obwodów AC."
+          },
+          "env": {
+            "type": "object",
+            "description": "Opcjonalne zmienne liczbowe, np. {\"R\": 10}."
+          },
+          "port_a": {
+            "type": "string",
+            "description": "Nazwa zacisku A (np. \"out\")."
+          },
+          "port_b": {
+            "type": "string",
+            "description": "Nazwa zacisku B (np. \"0\")."
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "solve_step_by_step",
+      "description": "Rozwiązuje obwód (aktualny z canvasu lub podany) pełnym solverem krok-po-kroku (redukcja, MPO, MNW, Thévenin, superpozycja, Laplace) z gotowymi krokami i odpowiedzią końcową.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "use_workspace": {
+            "type": "boolean",
+            "description": "Jeśli true, używa aktualnego obwodu z canvasu użytkownika zamiast podawać elements."
+          },
+          "elements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "np. \"R1\", \"E1\", \"C1\""
+                },
+                "type": {
+                  "type": "string",
+                  "description": "R, L, C, V, I, E (VCVS), G (VCCS), H (CCVS), F (CCCS), SW, SW3, A, VM"
+                },
+                "nodes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Nazwy węzłów, np. [\"n1\",\"0\"]. \"0\" to masa. Dla V: [+,-], dla I: [skąd,dokąd]."
+                },
+                "value": {
+                  "type": "string",
+                  "description": "Wartość R/L/C lub wzmocnienie, np. \"1k\", \"10u\", \"5\"."
+                },
+                "dc": {
+                  "type": "string",
+                  "description": "Wartość DC dla V/I, np. \"12\"."
+                },
+                "ac": {
+                  "type": "object",
+                  "properties": {
+                    "amp": {
+                      "type": "string"
+                    },
+                    "omega": {
+                      "type": "string"
+                    },
+                    "phase": {
+                      "type": "string"
+                    },
+                    "wave": {
+                      "type": "string",
+                      "enum": [
+                        "sin",
+                        "cos"
+                      ]
+                    }
+                  }
+                },
+                "phasor": {
+                  "type": "string",
+                  "description": "Wskaz skuteczny, np. \"10*exp(j*pi/4)\" lub \"6+8j\"."
+                },
+                "omega": {
+                  "type": "string",
+                  "description": "Pulsacja omega [rad/s] dla wskazu."
+                },
+                "time": {
+                  "type": "string",
+                  "description": "Sygnał czasowy dla Laplace’a, np. \"10*u(t)\"."
+                },
+                "mode": {
+                  "type": "string",
+                  "description": "Tryb klucza SW: closed, open, open_at_t0, close_at_t0."
+                },
+                "initial": {
+                  "type": "string",
+                  "description": "Warunek początkowy u_C(0-) lub i_L(0-)."
+                },
+                "control": {
+                  "type": "string",
+                  "description": "Element sterujący dla źródeł zależnych."
+                }
+              },
+              "required": [
+                "type",
+                "nodes"
+              ]
+            },
+            "description": "Lista elementów logicznych obwodu (pomiń gdy use_workspace=true)."
+          },
+          "omega": {
+            "type": "string",
+            "description": "Domyślna pulsacja omega [rad/s] dla obwodów AC."
+          },
+          "env": {
+            "type": "object",
+            "description": "Opcjonalne zmienne liczbowe, np. {\"R\": 10}."
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "mpo",
+              "mnw",
+              "reduction",
+              "thevenin",
+              "superposition",
+              "laplace"
+            ],
+            "description": "Preferowana metoda (domyślnie auto)."
+          },
+          "target_component": {
+            "type": "string",
+            "description": "Etykieta elementu do wyznaczenia (np. \"R2\", \"L1\", \"C1\")."
+          },
+          "target_quantity": {
+            "type": "string",
+            "enum": [
+              "current",
+              "voltage",
+              "thevenin",
+              "equivalent_z",
+              "power"
+            ],
+            "description": "Szukana wielkość."
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "eval_math",
+      "description": "Kalkulator symboliczny, zespolony i macierzowy silnika obwody. ZAWSZE używaj go zamiast liczyć w głowie! Obsługuje: liczby zespolone (j), macierze [a, b; c, d], przypisania :=, det, inv, cramer(A,b), rref, solve, linsolve, simplify, laplace, ilaplace.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "expressions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Lista kolejnych wyrażeń, np. [\"Z_L := j*100*0.05\", \"Z_C := 1/(j*100*100u)\", \"I := 10/(10 + Z_L + Z_C)\"]."
+          }
+        },
+        "required": [
+          "expressions"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "verify_obw_script",
+      "description": "Kompiluje i weryfikuje skrypt ObwodyScript (.obw) silnikiem symulacji i matematyki. Jeśli wystąpi błąd, popraw skrypt i wywołaj ponownie. Opcjonalnie od razu ładuje arkusz na canvas użytkownika.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "script": {
+            "type": "string",
+            "description": "Pełny kod ObwodyScript (.obw)."
+          },
+          "load_to_canvas": {
+            "type": "boolean",
+            "description": "Jeśli true i weryfikacja się powiedzie, od razu załaduj obwód na canvas użytkownika."
+          }
+        },
+        "required": [
+          "script"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "search_knowledge",
+      "description": "Przeszukuje lokalną bazę wiedzy (kurs teorii obwodów + lokalne notatki i zescrapowane strony w knowledge/*.txt). Używaj zawsze przy pytaniach o teorię, definicje, wzory, czwórniki, linie długie, rezonans lub składnię .obw.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Zapytanie po polsku, np. \"twierdzenie Thevenina dopasowanie mocy\"."
+          },
+          "top_k": {
+            "type": "number",
+            "description": "Liczba wyników (1–6, domyślnie 4)."
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "read_knowledge",
+      "description": "Odczytuje pełną treść, dokładne wzory LaTeX, wskazówki i rozwiązany przykład z wpisu znalezionego przez search_knowledge.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Identyfikator wpisu zwrócony przez search_knowledge."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "generate_practice_problem",
+      "description": "Losuje gotowe, zweryfikowane zadanie ćwiczeniowe z teorii obwodów i opcjonalnie ładuje je na canvas użytkownika.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "type": "string",
+            "enum": [
+              "random",
+              "dc_reduction",
+              "dc_mpo",
+              "ac_symbolic",
+              "ac_mpo_source",
+              "ac_mnw",
+              "thevenin",
+              "superposition",
+              "laplace"
+            ]
+          },
+          "difficulty": {
+            "type": "string",
+            "enum": [
+              "podstawowy",
+              "kolokwium",
+              "egzamin"
+            ]
+          },
+          "load_to_canvas": {
+            "type": "boolean",
+            "description": "Czy od razu wstawić zadanie na canvas (domyślnie true)."
+          }
+        }
+      }
+    }
+  }
+]

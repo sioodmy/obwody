@@ -1,7 +1,11 @@
 node_modules/
 dist/
 dist-mcp/
+dist-training/
+training/out/
+training/tools/
 .venv/
+.venv-train/
 result
 .direnv/
 .DS_Store

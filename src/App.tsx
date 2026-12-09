@@ -13,6 +13,7 @@ import type { GeneratedProblem } from './engine/solver/problemGenerator';
 import { inferDefaultTarget } from './engine/solver/stepSolver';
 import type { SolverMethod, SolverTarget } from './engine/solver/types';
 import { CodeSplitPane } from './components/ScriptEditor/CodeSplitPane';
+import { AiChatPanel } from './components/Chat/AiChatPanel';
 import { DocsLayout } from './components/Docs/DocsLayout';
 import {
   buildDocsHash,
@@ -73,6 +74,11 @@ export const App: React.FC = () => {
   });
   const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
   const [codeOpen, setCodeOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatExpanded, setChatExpanded] = useState(false);
+  const [chatWidth, setChatWidth] = useState(() =>
+    typeof window !== 'undefined' ? Math.max(380, Math.min(500, Math.round(window.innerWidth * 0.34))) : 430
+  );
   const [codeWidth, setCodeWidth] = useState(() =>
     typeof window !== 'undefined' ? Math.max(360, Math.min(540, Math.round(window.innerWidth * 0.4))) : 460
   );
@@ -163,6 +169,28 @@ export const App: React.FC = () => {
         if (compiled.analysisTab) store.setAnalysisTab(compiled.analysisTab);
         pendingFitRef.current = true;
       }
+    },
+    [store]
+  );
+
+  const handleLoadObwFromChat = useCallback(
+    (source: string) => {
+      setCodeText(source);
+      const compiled = compileObwodyScript(source);
+      if (compiled.ok && compiled.doc) {
+        store.loadDocument(compiled.doc);
+        if (compiled.analysisTab) store.setAnalysisTab(compiled.analysisTab);
+        pendingFitRef.current = true;
+      }
+    },
+    [store]
+  );
+
+  const handleLoadDocFromChat = useCallback(
+    (doc: WorkspaceDocument, scriptSource?: string) => {
+      store.loadDocument(doc);
+      if (scriptSource) setCodeText(scriptSource);
+      pendingFitRef.current = true;
     },
     [store]
   );
@@ -364,6 +392,11 @@ export const App: React.FC = () => {
         handleToggleCode();
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'i') {
+        e.preventDefault();
+        setChatOpen((v) => !v);
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
         if (store.selection) {
           e.preventDefault();
@@ -471,6 +504,8 @@ export const App: React.FC = () => {
         store={store}
         codeOpen={codeOpen}
         onToggleCode={handleToggleCode}
+        chatOpen={chatOpen}
+        onToggleChat={() => setChatOpen((v) => !v)}
         onToggleMobilePalette={() => setMobilePaletteOpen((v) => !v)}
         onOpenConnectAi={() => setConnectAiOpen(true)}
         onOpenPresets={() => setPresetsOpen(true)}
@@ -544,6 +579,24 @@ export const App: React.FC = () => {
             setTrainingHidden(false);
           }}
         />
+
+        {chatOpen && (
+          <AiChatPanel
+            store={store}
+            width={chatWidth}
+            expanded={chatExpanded}
+            onResizeWidth={setChatWidth}
+            onToggleExpanded={() => setChatExpanded((v) => !v)}
+            onClose={() => {
+              setChatOpen(false);
+              setChatExpanded(false);
+            }}
+            onLoadObwToCanvas={handleLoadObwFromChat}
+            onOpenObwInEditor={handleImportObw}
+            onLoadDocument={handleLoadDocFromChat}
+            onOpenDocs={(pageId, sectionId) => navigateToDocs(pageId, sectionId ?? null)}
+          />
+        )}
       </div>
 
       <BottomBar store={store} />

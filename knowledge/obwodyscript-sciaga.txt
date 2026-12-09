@@ -1,0 +1,53 @@
+TITLE: ObwodyScript (.obw) — szybka ściąga składni dla asystenta i użytkownika
+SOURCE_URL: local://knowledge/obwodyscript-sciaga.txt
+TAGS: obwodyscript, obw, skladnia, circuit, math, note, plot, terminal, coupling, switch, slider
+
+=== Struktura pliku ObwodyScript (.obw) ===
+Skrypt .obw opisuje cały arkusz: tytuł, zakładkę analizy, schemat logiczny (z automatycznym układem), bloki matematyczne, notatki i wykresy.
+
+Przykład minimalny (DC):
+title "Dzielnik napięcia"
+tab sim
+
+circuit {
+  V E1 (in, 0) = 12
+  R R1 (in, out) = 1k
+  R R2 (out, 0) = 2k
+}
+
+math {
+  U_out := U(R2)
+  I_1 := I(R1)
+  P_2 := P(R2)
+}
+
+note "Wniosek" {
+  Napięcie na rezystorze R2 wynosi $U_{R2} = 8\text{ V}$.
+}
+
+=== Elementy w bloku circuit { ... } ===
+Każdy element ma prefiks typu, potem etykietę, węzły i wartość:
+- Rezystor, cewka, kondensator: R R1 (a, b) = 100, L L1 (a, b) = 10m, C C1 (a, b) = 100u
+- Źródło napięcia DC: V E1 (a, 0) = 12  (pierwszy węzeł to +, drugi to -)
+- Źródło napięcia AC: V E1 (a, 0) = ac(amp=10, omega=100, phase=0, wave=sin)  lub phasor(10*exp(j*pi/4), omega=100)
+- Źródło prądu: I J1 (0, a) = 2  (prąd wpływa do drugiego węzła!)
+- Źródło czasowe (Laplace): V E1 (a, 0) = time(10*u(t))
+- Przełącznik SPST: SW K1 (a, b) = open_at_t0   (lub closed, open, close_at_t0)
+- Zaciski dwójnika: terminal A (n1), terminal B (0)
+- Sprzężenie magnetyczne: M M1 (L1, L2) = 0.05 dot(0, 0)
+- Węzeł masy: 0 (lub gnd)
+
+=== Funkcje w bloku math { ... } ===
+Przypisania używają operatora := (w stylu SMath):
+- Sondy z obwodu: U(R1), I(R1), V(out), Z(L1), P(R1)
+- Zmienne specjalne dwójnika: Z_AB, R_AB, E_g, I_g, Z_g, P_max, Z_0
+- Suwak interaktywny: R_x := 10 @slider(1..100, 1)
+- Liczby zespolone: j, abs(z), arg(z), conj(z), re(z), im(z)
+- Macierze (średnik oddziela wiersze): A := [2, -1; -1, 3], b := [10; 0], det(A), inv(A), cramer(A, b), rref(A), tr(A), rank(A), A^T, A^(-1)
+- Symbolika i Laplace: sym(...), simplify(...), solve(...), linsolve(...), laplace(...), ilaplace(...)
+
+=== Wykresy plot "Tytuł" { ... } ===
+plot "Przebieg u_C(t)" {
+  x: t in 0..5
+  y: 10*(1 - exp(-t)) label "u_C(t) [V]"
+}

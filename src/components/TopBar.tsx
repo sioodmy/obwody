@@ -18,6 +18,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Dice5,
+  MessageSquare,
 } from 'lucide-react';
 import type { WorkspaceStore } from '../store/useWorkspaceStore';
 import type { WorkspaceDocument } from '../types/canvas';
@@ -28,6 +29,8 @@ interface TopBarProps {
   store: WorkspaceStore;
   codeOpen: boolean;
   onToggleCode: () => void;
+  chatOpen: boolean;
+  onToggleChat: () => void;
   onToggleMobilePalette: () => void;
   onOpenConnectAi: () => void;
   onOpenPresets: () => void;
@@ -43,6 +46,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   store,
   codeOpen,
   onToggleCode,
+  chatOpen,
+  onToggleChat,
   onToggleMobilePalette,
   onOpenConnectAi,
   onOpenPresets,
@@ -335,6 +340,16 @@ export const TopBar: React.FC<TopBarProps> = ({
         </button>
 
         <div className="topbar-sep topbar-sep-hide-sm" />
+
+        <button
+          type="button"
+          className={`topbar-btn ${chatOpen ? 'active' : ''}`}
+          onClick={onToggleChat}
+          title="Otwórz lokalny czat AI z narzędziami i widgetami (Ctrl+I)"
+        >
+          <MessageSquare size={13.5} />
+          <span>Czat AI</span>
+        </button>
 
         <AiConnectPill onClick={onOpenConnectAi} compact />
 

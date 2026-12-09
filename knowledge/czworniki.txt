@@ -1,0 +1,41 @@
+TITLE: Czwórniki i macierze czwórnikowe (Z, Y, A, H)
+SOURCE_URL: local://knowledge/czworniki.txt
+TAGS: czwornik, macierz, impedancyjna, admitancyjna, lancuchowa, hybrydowa, symetria, odwracalnosc, kaskada
+
+=== Definicja czwórnika ===
+Czwórnik (układ dwuwrotnikowy) ma dwie pary zacisków: wrota wejściowe (1-1') z napięciem U_1 i prądem I_1 oraz wrota wyjściowe (2-2') z napięciem U_2 i prądem I_2.
+Uwaga na konwencję prądu I_2:
+- W opisie macierzami Z, Y, H zazwyczaj prądy I_1 i I_2 wpływają DO czwórnika (konwencja symetryczna).
+- W opisie łańcuchowym A (ABCD) prąd I_2 wypływa Z czwórnika do obciążenia (wygodne do łączenia kaskadowego: A_cal = A_1 * A_2).
+
+=== Najważniejsze równania macierzowe ===
+1. Macierz impedancyjna Z (równania otwartego obwodu):
+   U_1 = Z_11 * I_1 + Z_12 * I_2
+   U_2 = Z_21 * I_1 + Z_22 * I_2
+   Wyznaczanie: Z_11 = U_1/I_1 przy I_2=0 (bieg jałowy wyjścia), Z_21 = U_2/I_1 przy I_2=0, Z_12 = U_1/I_2 przy I_1=0, Z_22 = U_2/I_2 przy I_1=0.
+   Połączenie szeregowo-szeregowe czwórników: Z = Z' + Z''.
+
+2. Macierz admitancyjna Y (równania zwarciowe):
+   I_1 = Y_11 * U_1 + Y_12 * U_2
+   I_2 = Y_21 * U_1 + Y_22 * U_2
+   Wyznaczanie: przy zwarciu odpowiednich wrót (U_2=0 lub U_1=0). Y = Z^(-1).
+   Połączenie równolegle-równoległe czwórników: Y = Y' + Y''.
+
+3. Macierz łańcuchowa A (ABCD):
+   U_1 = A_11 * U_2 + A_12 * I_2   (I_2 wypływający)
+   I_1 = A_21 * U_2 + A_22 * I_2
+   Połączenie kaskadowe (łańcuchowe): A = A_1 * A_2 (mnożenie macierzy!).
+   - Element szeregowy Z: A = [[1, Z], [0, 1]].
+   - Element równoległy Y: A = [[1, 0], [Y, 1]].
+   - Transformator idealny o przekładni n = U_1/U_2: A = [[n, 0], [0, 1/n]].
+
+4. Macierz hybrydowa H:
+   U_1 = H_11 * I_1 + H_12 * U_2
+   I_2 = H_21 * I_1 + H_22 * U_2
+
+=== Odwracalność i symetria czwórnika ===
+- Czwórnik odwracalny (pasywny RLC bez źródeł sterowanych i żyratorów):
+  Z_12 = Z_21, Y_12 = Y_21, det(A) = A_11*A_22 - A_12*A_21 = 1, H_12 = -H_21.
+- Czwórnik symetryczny (zamiana wejścia z wyjściem nie zmienia własności):
+  Z_11 = Z_22, Y_11 = Y_22, A_11 = A_22, det(H) = 1.
+- Impedancja falowa czwórnika symetrycznego: Z_c = sqrt(A_12 / A_21) = sqrt(Z_1j * Z_1z), gdzie Z_1j to impedancja wejściowa biegu jałowego, a Z_1z to impedancja wejściowa zwarcia.

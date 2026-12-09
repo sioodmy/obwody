@@ -1,0 +1,10 @@
+# Lista URL-i do zescrapowania lokalnie do knowledge/scraped/*.txt ("fake web search").
+# Uruchom: npm run knowledge:scrape -- --urls knowledge/urls.txt
+https://pl.wikipedia.org/wiki/Prawa_Kirchhoffa
+https://pl.wikipedia.org/wiki/Twierdzenie_Th%C3%A9venina
+https://pl.wikipedia.org/wiki/Twierdzenie_Nortona
+https://pl.wikipedia.org/wiki/Metoda_symboliczna
+https://pl.wikipedia.org/wiki/Rezonans_elektryczny
+https://pl.wikipedia.org/wiki/Transformacja_Laplace%E2%80%99a
+https://pl.wikipedia.org/wiki/Czw%C3%B3rnik
+https://pl.wikipedia.org/wiki/Linia_d%C5%82uga

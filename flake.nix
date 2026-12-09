@@ -40,6 +40,19 @@
             fi
           '';
         };
+
+        # Shell z lokalnym llama-server (llama.cpp) do asystenta AI na M1 / 8 GB RAM.
+        ai = pkgs.mkShell {
+          packages = with pkgs; [
+            nodejs_24
+            llama-cpp
+            curl
+          ];
+
+          shellHook = ''
+            export PATH="$PWD/node_modules/.bin:$PATH"
+          '';
+        };
       });
 
       formatter = forAllSystems (pkgs: pkgs.nixfmt);

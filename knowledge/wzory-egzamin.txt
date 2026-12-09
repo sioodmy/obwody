@@ -1,0 +1,57 @@
+TITLE: Ściąga egzaminacyjna — podstawowe wzory z Teorii Obwodów
+SOURCE_URL: local://knowledge/wzory-egzamin.txt
+TAGS: ohm, kirchhoff, dzielnik, thevenin, norton, moc, rezonans, laplace, ac, wskazory
+
+=== Prawa podstawowe (DC i AC) ===
+1. Prawo Ohma: u = R * i (DC), U_ = Z * I_ (AC symboliczne), U(s) = Z(s) * I(s) (Laplace).
+2. I prawo Kirchhoffa (PPK / KCL): algebraiczna suma prądów w każdym węźle wynosi zero: sum(i_k) = 0.
+3. II prawo Kirchhoffa (DPK / KVL): algebraiczna suma napięć wzdłuż każdego zamkniętego oczka wynosi zero: sum(u_k) = 0.
+4. Dzielnik napięcia: U_2 = U * Z_2 / (Z_1 + Z_2).
+5. Dzielnik prądu (dla dwóch gałęzi równoległych): I_1 = I * Z_2 / (Z_1 + Z_2) = I * Y_1 / (Y_1 + Y_2).
+
+=== Impedancje w stanie sinusoidalnym ustalonym (omega = 2*pi*f) ===
+- Rezystor: Z_R = R, przesunięcie fazowe phi = 0.
+- Cewka: Z_L = j * omega * L = j * X_L, napięcie wyprzedza prąd o +90 stopni (+pi/2).
+- Kondensator: Z_C = 1 / (j * omega * C) = -j / (omega * C) = -j * X_C, prąd wyprzedza napięcie o +90 stopni.
+- Rezonans szeregowy RLC: X_L = X_C => omega_0 = 1 / sqrt(L * C), f_0 = 1 / (2 * pi * sqrt(L * C)).
+  Dobroć Q = (1/R) * sqrt(L/C) = omega_0 * L / R = 1 / (omega_0 * C * R).
+  W rezonansie szeregowym Z(j*omega_0) = R (minimum impedancji, maksimum prądu), U_L = Q * U, U_C = Q * U.
+- Rezonans równoległy RLC: B_L + B_C = 0 => omega_0 = 1 / sqrt(L * C), dobroć Q = R * sqrt(C/L).
+
+=== Moce w obwodach AC ===
+- Wartość skuteczna z amplitudy: U = U_m / sqrt(2), I = I_m / sqrt(2).
+- Moc zespolona: S_ = U_ * conj(I_) = P + j*Q [VA].
+- Moc czynna: P = U * I * cos(phi) = Re(S_) [W] (wydzielana tylko na rezystancji: P = I^2 * R).
+- Moc bierna: Q = U * I * sin(phi) = Im(S_) [var] (Q > 0 indukcyjna, Q < 0 pojemnościowa).
+- Moc pozorna: |S| = sqrt(P^2 + Q^2) = U * I [VA].
+- Współczynnik mocy: cos(phi) = P / |S|.
+- Dopasowanie na maksymalną moc czynną (AC): Z_obc = conj(Z_g) = R_g - j*X_g, wtedy P_max = |E_g|^2 / (4 * R_g).
+- Dopasowanie rezystancyjne (tylko zmienne R_obc): R_obc = |Z_g|.
+
+=== Transformacja trójkąt-gwiazda (Delta <-> Y) ===
+- Trójkąt (R_12, R_23, R_31) na gwiazdę (R_1, R_2, R_3):
+  R_1 = (R_12 * R_31) / (R_12 + R_23 + R_31) (analogicznie R_2, R_3).
+  Dla jednakowych rezystorów R_Delta: R_Y = R_Delta / 3.
+- Gwiazda na trójkąt:
+  R_12 = R_1 + R_2 + (R_1 * R_2) / R_3.
+  Dla jednakowych rezystorów R_Y: R_Delta = 3 * R_Y.
+
+=== Metoda operatorowa Laplace'a (t >= 0) ===
+- Prawa komutacji:
+  1) Napięcie na kondensatorze jest ciągłe: u_C(0+) = u_C(0-).
+  2) Prąd w cewce jest ciągły: i_L(0+) = i_L(0-).
+- Impedancje operatorowe i źródła warunków początkowych:
+  - Rezystor: Z_R(s) = R.
+  - Cewka: U_L(s) = s*L*I_L(s) - L*i_L(0-) (szeregowo impedancja sL i źródło napięcia L*i_L(0-) skierowane zgodnie z prądem).
+  - Kondensator: U_C(s) = (1/(s*C))*I_C(s) + u_C(0-)/s (szeregowo impedancja 1/(sC) i źródło napięcia u_C(0-)/s przeciwne do prądu).
+- Stałe czasowe obwodów 1. rzędu:
+  - RC: tau = R_z * C, u_C(t) = u_C(inf) + (u_C(0+) - u_C(inf)) * exp(-t / tau).
+  - RL: tau = L / R_z, i_L(t) = i_L(inf) + (i_L(0+) - i_L(inf)) * exp(-t / tau).
+- Podstawowe transformaty:
+  - L{1(t)} = 1/s
+  - L{t} = 1/s^2
+  - L{exp(-a*t)} = 1/(s + a)
+  - L{sin(omega*t)} = omega / (s^2 + omega^2)
+  - L{cos(omega*t)} = s / (s^2 + omega^2)
+  - Twierdzenie o wartości początkowej: f(0+) = lim_{s->inf} s*F(s).
+  - Twierdzenie o wartości końcowej: f(inf) = lim_{s->0} s*F(s) (gdy wszystkie bieguny s*F(s) leżą w lewej półpłaszczyźnie Re(s) < 0).

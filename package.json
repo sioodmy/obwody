@@ -12,9 +12,13 @@
     "mcp:build": "vite build --config mcp/vite.config.ts",
     "mcp:start": "node dist-mcp/server.mjs",
     "mcp": "npm run mcp:build && node dist-mcp/server.mjs",
-    "circuit": "node dist-mcp/cli.mjs"
+    "circuit": "node dist-mcp/cli.mjs",
+    "knowledge:index": "node scripts/scrape-knowledge.mjs",
+    "knowledge:scrape": "node scripts/scrape-knowledge.mjs",
+    "ai:dataset": "vite build --config training/vite.config.ts && node dist-training/generate_dataset.mjs"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "katex": "^0.16.21",
     "lucide-react": "^0.475.0",
     "react": "^19.0.0",
